@@ -1,0 +1,426 @@
+// Drives the app in headless Edge at iPhone size: node tools/drive.mjs [screenshot dir]
+// Plays every game to its result screen (with the page clock sped up), solves every puzzle
+// tier through the real taps, and checks for script errors. Screenshots go to the given folder.
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve, extname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "docs");
+const SHOTS = process.argv[2] || null;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const EDGE = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(existsSync);
+const HTTP_PORT = 8790;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+const check = (ok, msg) => { console.log(`${ok ? "pass" : "FAIL"}  ${msg}`); if (!ok) failures++; };
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const server = createServer((req, res) => {
+  const path = join(ROOT, decodeURIComponent(req.url.split("?")[0]).replace(/\/$/, "/index.html"));
+  if (!path.startsWith(ROOT) || !existsSync(path)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" });
+  res.end(readFileSync(path));
+}).listen(HTTP_PORT);
+
+class Cdp {
+  constructor(url) {
+    this.ws = new WebSocket(url); this.id = 0; this.pending = new Map(); this.events = [];
+    this.ws.onmessage = (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { ok, fail } = this.pending.get(msg.id); this.pending.delete(msg.id);
+        msg.error ? fail(new Error(msg.error.message)) : ok(msg.result);
+      } else if (msg.method) this.events.push(msg);
+    };
+    this.ready = new Promise((r) => (this.ws.onopen = r));
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    return new Promise((ok, fail) => this.pending.set(id, { ok, fail }));
+  }
+}
+
+// Makes the page's clock run `window.__speed` times faster (timers and performance.now).
+const SPEED_HOOK = `(() => {
+  window.__speed = 1;
+  const pn = performance.now.bind(performance);
+  let lastReal = pn(), lastVirt = lastReal;
+  performance.now = () => { const r = pn(); lastVirt += (r - lastReal) * window.__speed; lastReal = r; return lastVirt; };
+  const st = window.setTimeout, si = window.setInterval;
+  window.setTimeout = (fn, ms, ...a) => st(fn, (ms || 0) / window.__speed, ...a);
+  window.setInterval = (fn, ms, ...a) => si(fn, Math.max(4, (ms || 0) / window.__speed), ...a);
+})();`;
+
+const profile = mkdtempSync(join(tmpdir(), "brainws-"));
+const edge = spawn(EDGE, ["--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "about:blank"], { stdio: "ignore" });
+
+let cdp, sid;
+const ev = async (expr) => {
+  const r = await cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }, sid);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result.value;
+};
+const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
+async function shot(name) {
+  if (!SHOTS) return;
+  const { data } = await cdp.send("Page.captureScreenshot", { format: "png" }, sid);
+  writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+}
+async function waitFor(expr, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await ev(expr).catch(() => false)) return true;
+    await sleep(60);
+  }
+  return false;
+}
+
+// Plays one game from its intro screen to the result screen.
+async function playGame(game) {
+  await click("[data-go]");
+  await sleep(900);
+  await shot(`game-${game}`);
+  // Number target in the daily workout: rebuild the first puzzle from its seed and tap its
+  // solution into the formula box through the real buttons.
+  if (game === "target" && await ev("document.querySelector('.topbar .title').textContent.includes('of 5')")) {
+    const taps = await ev(`(() => {
+      const lvl = Core.levelOf(S, 'target');
+      const q = Games.targetQuestion(lvl, Core.makeRng(Core.dateKey() + ':target:L' + lvl));
+      return Games.formulaTaps(q.solution);
+    })()`);
+    for (let k = 0; k < taps.length; k++) {
+      const tk = taps[k];
+      if (k === taps.length - 1) await shot("game-target-formula");
+      const sel = tk.t === "num" ? null : tk.t === "op" ? `[data-op="${tk.v}"]` : `[data-par="${tk.t}"]`;
+      const ok = await ev(sel ? `(() => { const b = document.querySelector('${sel}'); if (!b || b.disabled) return false; b.click(); return true; })()`
+        : `(() => { const b = [...document.querySelectorAll('.ntile')].find((x) => !x.disabled && x.textContent === '${tk.v}'); if (!b) return false; b.click(); return true; })()`);
+      if (!ok) { check(false, `target: tap ${JSON.stringify(tk)} was not possible`); break; }
+    }
+    check(await waitFor("document.querySelector('.hud .h-left')?.textContent === 'Solved: 1'"), "target: tapping the solution into the formula box solves it");
+  }
+  // Back memory: the running count under the letter updates when MATCH is tapped.
+  if (game === "back") {
+    await waitFor("/ of /.test(document.querySelector('.hud .h-left').textContent) && parseInt(document.querySelector('.hud .h-left').textContent) > 2", 15000);
+    await click(".match");
+    const counts = await ev("['caught', 'missed', 'wrong'].map((k) => Number(document.querySelector('[data-k=\"' + k + '\"]').textContent))");
+    check(counts[0] + counts[2] === 1, `back: tapping MATCH shows in the count (caught ${counts[0]}, missed ${counts[1]}, wrong ${counts[2]})`);
+    await shot("game-back-status");
+  }
+  // Answer a few questions for real where the answer is readable.
+  if (game === "maths") {
+    for (let k = 0; k < 3; k++) {
+      await ev(`(() => { const t = document.querySelector('.big').textContent.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+        const a = String(Function('return (' + t + ')')()); for (const d of a) document.querySelector('.key[data-k="' + d + '"]').click(); })()`);
+      await sleep(400);
+    }
+  }
+  await ev("window.__speed = 40");
+  if (game === "grid") {
+    // Keep tapping squares not yet marked right until the six rounds are over.
+    for (let taps = 0; taps < 60; taps++) {
+      await waitFor("document.querySelector('.ask')?.textContent.startsWith('Your turn') || !!document.querySelector('.result')", 15000);
+      if (await ev("!!document.querySelector('.result')")) break;
+      await click(".mcell:not(.ok):not(.miss)");
+      await sleep(80);
+    }
+  }
+  const ok = await waitFor("!!document.querySelector('.result')", 30000);
+  await ev("window.__speed = 1");
+  check(ok, `${game}: reaches the result screen`);
+  if (ok) await shot(`result-${game}`);
+  const res = await ev(`[...S.results].pop()`);
+  check(res && res.game === game && Number.isFinite(res.score) && res.accuracy >= 0 && res.accuracy <= 1, `${game}: result saved (score ${res?.score}, ${Math.round((res?.accuracy || 0) * 100)}%)`);
+  if (game === "maths") check(res.score >= 30, "maths: the 3 typed answers counted");
+}
+
+// Solves the open puzzle with real taps, using the same seed to know the answer.
+// A tap on a Pipe link tile, the way a finger sends it (pointer down, then up on the same tile).
+const TAP = `const tap = (i) => { for (const t of ['pointerdown', 'pointerup']) document.querySelector('[data-c="' + i + '"] .pbg').dispatchEvent(new PointerEvent(t, { bubbles: true })); };`;
+
+async function solvePuzzle(kind, tier) {
+  await waitFor("!!document.querySelector('.board, .lightsvg, .ltable, .pipesvg')");
+  await shot(`puzzle-${kind}-${tier}`);
+  const seed = `${await ev("Core.dateKey()")}:${kind}:${tier}`;
+  if (kind === "pipes") {
+    if (tier === "easy") {
+      // Lock mode: a locked tile doesn't turn; unlocking it lets it turn again.
+      const before = await ev("document.querySelector('[data-c=\"0\"] .pipe').innerHTML");
+      await click('[data-act="lock"]');
+      await ev(`(() => { ${TAP} tap(0); })()`);
+      check(await ev("document.querySelector('[data-c=\"0\"]').classList.contains('locked')"), "pipes: Lock mode locks the tapped tile");
+      await click('[data-act="lock"]');
+      await ev(`(() => { ${TAP} tap(0); })()`);
+      check(await ev("document.querySelector('[data-c=\"0\"] .pipe').innerHTML") === before, "pipes: a locked tile doesn't turn");
+      await click('[data-act="lock"]');
+      await ev(`(() => { ${TAP} tap(0); })()`);
+      await click('[data-act="lock"]');
+      check(await ev("document.querySelectorAll('.ptile.locked').length") === 0, "pipes: tapping again in Lock mode unlocks it");
+    }
+    if (tier === "hard") await shot("puzzle-pipes-hard");
+    await ev(`(() => {
+      ${TAP}
+      const p = Puzzles.makePuzzle('pipes', ${JSON.stringify(tier)}, Core.makeRng(${JSON.stringify(seed)}));
+      p.start.forEach((m, i) => { let k = 0; while (Puzzles.turn(m, k) !== p.solution[i]) k++; for (let t = 0; t < k; t++) tap(i); });
+    })()`);
+    const ok = await waitFor("!!document.querySelector('.result')", 5000);
+    check(ok, `pipes ${tier}: turning every tile into place shows "Solved!"`);
+    if (ok && tier === "hard") await shot("solved-pipes");
+    return;
+  }
+  await ev(`(() => {
+    const p = Puzzles.makePuzzle(${JSON.stringify(kind)}, ${JSON.stringify(tier)}, Core.makeRng(${JSON.stringify(seed)}));
+    const q = (s) => document.querySelector(s);
+    if (p.kind === 'grid') {
+      p.cells.forEach((v, i) => { if (v) return; q('.cell[data-i="' + i + '"]').click(); q('.key[data-v="' + p.solution[i] + '"]').click(); });
+    } else if (p.kind === 'light') {
+      p.mirrorCells.forEach((c, k) => { if (p.start[k] !== p.solution[k]) q('[data-m="' + c + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    } else {
+      p.solution.forEach((row, f) => row.forEach((x, person) => { q('.lpick[data-f="' + f + '"][data-p="' + person + '"]').click(); q('.chip[data-x="' + x + '"]').click(); }));
+    }
+  })()`);
+  const ok = await waitFor("!!document.querySelector('.result')", 5000);
+  check(ok, `${kind} ${tier}: solving it shows "Solved!"`);
+  if (ok && tier === "hard") await shot(`solved-${kind}`);
+}
+
+try {
+  let version;
+  for (let i = 0; i < 40 && !version; i++) {
+    await sleep(250);
+    // Port 0 = Edge picks a free port and writes it to DevToolsActivePort, so a stale Edge
+    // left over from an interrupted run can never answer instead of this one.
+    const portFile = join(profile, "DevToolsActivePort");
+    if (!existsSync(portFile)) continue;
+    const port = readFileSync(portFile, "utf8").trim().split(/\s+/)[0];
+    version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => null);
+  }
+  cdp = new Cdp(version.webSocketDebuggerUrl);
+  await cdp.ready;
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  ({ sessionId: sid } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
+  await cdp.send("Runtime.enable", {}, sid);
+  await cdp.send("Page.enable", {}, sid);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sid);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true }, sid);
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SPEED_HOOK }, sid);
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${HTTP_PORT}/` }, sid);
+  await waitFor("!!document.querySelector('#view h1')");
+  await shot("tab-today");
+
+  for (const t of ["play", "progress", "settings"]) {
+    await click(`[data-tab="${t}"]`);
+    await sleep(200);
+    await shot(`tab-${t}`);
+  }
+  await click('[data-tab="today"]');
+
+  // The daily workout: five games in a row.
+  const daily = await ev("Core.dailyGames(Core.dateKey())");
+  await click('[data-act="workout"]');
+  for (let k = 0; k < daily.length; k++) {
+    await waitFor("!!document.querySelector('[data-go]')");
+    if (k === 0) await shot("intro");
+    await playGame(daily[k]);
+    // After the 5th game, close with ✕ instead of "See today's results": the day must still count.
+    await click(k < daily.length - 1 ? "[data-next]" : ".quit");
+  }
+  check(await ev("Core.streak(Object.keys(S.workouts), Core.dateKey())") === 1, "streak is 1 even when closing after game 5");
+  check(await ev("document.querySelector('[data-act=workout]').textContent.startsWith('Done')"), "Today shows the workout as done");
+  await click('[data-act="workout"]');
+  check(await waitFor("document.querySelector('.result h1')?.textContent === 'Workout done!'"), "the done button opens today's summary");
+  await shot("workout-done");
+  await click("[data-close]");
+
+  // Next level: in Play, a real level-up (13 maths answers typed correctly) offers "Next level",
+  // on the right, and it starts the new level straight away.
+  await click('[data-tab="play"]');
+  await click('[data-free="maths"]');
+  await waitFor("!!document.querySelector('[data-go]')");
+  const mathsLevel = await ev("Core.levelOf(S, 'maths')");
+  await click("[data-go]");
+  for (let k = 0; k < 13; k++) {
+    await waitFor("!!document.querySelector('.big') && document.querySelector('.answer').textContent === ''");
+    await ev(`(() => { const t = document.querySelector('.big').textContent.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+      const a = String(Function('return (' + t + ')')()); for (const d of a) document.querySelector('.key[data-k="' + d + '"]').click(); })()`);
+    await sleep(320);
+  }
+  await ev("window.__speed = 40");
+  await waitFor("!!document.querySelector('.result')", 30000);
+  await ev("window.__speed = 1");
+  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-nextlvl'); })()"),
+    "level-up result: Done on the left, Next level on the right");
+  await shot("next-level");
+  await click("[data-nextlvl]");
+  check(await waitFor(`document.querySelector('.hud .h-right')?.textContent === 'Level ${mathsLevel + 1}'`), "Next level starts the new level straight away");
+  await click(".quit");
+
+  // The other games, from Play.
+  for (const g of (await ev("Core.WORKOUT_ORDER")).filter((g) => !daily.includes(g))) {
+    await click('[data-tab="play"]');
+    await click(`[data-free="${g}"]`);
+    await waitFor("!!document.querySelector('[data-go]')");
+    await playGame(g);
+    await click("[data-close]");
+  }
+
+  // Play: pick a lower level -> practice, own level unchanged.
+  await ev("S.levels.clash = 4; S.results.push({ date: Core.dateKey(), game: 'clash', level: 4, score: 1, accuracy: 0.7, mode: 'free' }); render()");
+  await click('[data-tab="play"]');
+  await click('[data-free="clash"]');
+  await waitFor("!!document.querySelector('.levelpick')");
+  check(await ev("document.querySelector('.lv-now').textContent") === "Level 4", "level picker starts at your level");
+  await click('[data-lv="-1"]');
+  await click('[data-lv="-1"]');
+  check(await ev("document.querySelector('.lv-now').textContent") === "Level 2", "− picks an easier level");
+  check(await ev("document.querySelector('[data-lv=\"1\"]').disabled") === false && await ev("document.querySelector('.lv-note').textContent.startsWith('Practice')"), "lower level is marked as practice");
+  await shot("level-picker");
+  await click("[data-go]");
+  check(await waitFor("document.querySelector('.hud .h-right')?.textContent === 'Level 2'"), "the game runs at the picked level");
+  await ev("window.__speed = 40");
+  await waitFor("!!document.querySelector('.result')", 30000);
+  await ev("window.__speed = 1");
+  check(await ev("S.levels.clash") === 4 && await ev("S.results.at(-1).mode") === "practice", "practice kept level 4 and was saved as practice");
+  check(await ev("document.querySelector('.lvl').textContent.includes('your level stays 4')"), "result says the level stays");
+  await click("[data-again]");
+  check(await waitFor("document.querySelector('.lv-now')?.textContent === 'Level 2'"), "Play again keeps the picked level");
+  await click(".quit");
+
+  // Timer style "Each question": picked on the intro, each question has its own countdown,
+  // the game ends after a set number, and unanswered ones count as out of time.
+  await click('[data-tab="play"]');
+  await click('[data-free="pattern"]');
+  await waitFor("!!document.querySelector('.timerpick')");
+  check(await ev("document.querySelector('[data-ts=\"round\"]').getAttribute('aria-pressed')") === "true", "timer style starts as Whole round");
+  await click('[data-ts="question"]');
+  check(await ev("document.querySelector('.tdesc').textContent") === "10 questions, 12 seconds each" && await ev("localStorage.getItem('dbw-timer')") === "question",
+    "picking Each question updates the intro and is remembered");
+  await shot("timer-style");
+  await click("[data-go]");
+  check(await waitFor("document.querySelector('.hud .h-left')?.textContent === 'Question 1 of 10'"), "each-question game counts its questions");
+  await sleep(1500);
+  const w = await ev("parseFloat(document.querySelector('.timebar i').style.width)");
+  check(w > 70 && w < 95, `the bar is the question's own countdown (${Math.round(w)}% left after 1.5 of 12 s)`);
+  await ev("window.__speed = 40");
+  check(await waitFor("document.querySelector('.hud .h-left')?.textContent === 'Question 2 of 10'", 5000), "running out of time moves to the next question");
+  check(await waitFor("!!document.querySelector('.result')", 30000), "each-question game ends after its 10 questions");
+  await ev("window.__speed = 1");
+  check(await ev("S.results.at(-1).accuracy") === 0 && await ev("document.querySelector('.result').textContent.includes('10 out of time')"), "unanswered questions count as out of time");
+  await click(".quit");
+  // Memory grid in the same style: a countdown for each answer.
+  await click('[data-tab="play"]');
+  await click('[data-free="grid"]');
+  await waitFor("!!document.querySelector('[data-go]')");
+  check(await ev("document.querySelector('.tdesc').textContent") === "a countdown for each answer", "memory grid explains its each-answer timer");
+  await click("[data-go]");
+  await ev("window.__speed = 40");
+  check(await waitFor("!!document.querySelector('.result')", 30000) && await ev("document.querySelector('.result').textContent.includes('6 out of time')"), "memory grid: answers left too long run out of time");
+  await ev("window.__speed = 1");
+  await click(".quit");
+  // Back to Whole round from Settings.
+  await click('[data-tab="settings"]');
+  await click('[data-ts="round"]');
+  check(await ev("localStorage.getItem('dbw-timer')") === "round" && await ev("document.querySelector('[data-ts=\"round\"]').getAttribute('aria-pressed')") === "true", "Settings switches the timer style back");
+  await shot("settings-timer");
+
+  // Puzzles count down: letting the clock run out shows Time's up, Done | Try again, and doesn't count as solved.
+  await click('[data-tab="play"]');
+  await click('[data-freep="pipes"]');
+  await click('[data-t="easy"]');
+  await waitFor("!!document.querySelector('.pipesvg')");
+  check(await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "puzzle shows its countdown (Pipe link Easy: 2:00)");
+  await ev("window.__speed = 40");
+  check(await waitFor("document.querySelector('.result h1')?.textContent === \"Time's up\"", 15000), "a puzzle that runs out of time shows Time's up");
+  await ev("window.__speed = 1");
+  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-again'); })()")
+    && !(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: Done | Try again, and not counted as solved");
+  await shot("puzzle-timeup");
+  await click("[data-again]");
+  check(await waitFor("!!document.querySelector('.pipesvg')"), "Try again opens the puzzle again");
+  await click(".quit");
+
+  // Every daily puzzle, every tier.
+  await click('[data-tab="today"]');
+  for (const kind of ["grid", "light", "logic", "pipes"]) {
+    for (const tier of ["easy", "medium", "hard"]) {
+      await click(`[data-daily="${kind}"][data-tier="${tier}"]`);
+      await solvePuzzle(kind, tier);
+      await click("[data-close]");
+    }
+  }
+  check(await ev("document.querySelectorAll('.tier.done').length") === 12, "all 12 daily puzzle buttons show a time");
+  await shot("today-after");
+
+  // A free-play puzzle (new every time, so solved from the puzzle the app has open, with real taps):
+  // its "Solved!" screen has Done on the left and "Another one" on the right.
+  await click('[data-tab="play"]');
+  await click('[data-freep="light"]');
+  await click('[data-t="easy"]');
+  await waitFor("!!document.querySelector('.lightsvg')");
+  await ev(`(() => { const p = window.__openPuzzle;
+    p.mirrorCells.forEach((c, k) => { if (p.start[k] !== p.solution[k]) document.querySelector('[data-m="' + c + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); }); })()`);
+  check(await waitFor("!!document.querySelector('.result')"), "free-play light path can be solved");
+  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-again'); })()"),
+    "free puzzle result: Done on the left, Another one on the right");
+  await shot("free-puzzle-solved");
+  await click("[data-again]");
+  check(await waitFor("!!document.querySelector('.lightsvg')"), "Another one opens a new puzzle");
+  await click(".quit");
+  await click('[data-tab="today"]');
+  await click('[data-tab="progress"]');
+  await sleep(200);
+  await shot("progress-after");
+
+  // Activity calendar: the year grid opens on its newest weeks, today is the darkest shade
+  // (workout + puzzles), a tap opens the day, and Month shows a calendar with ✓ on today.
+  await ev("localStorage.removeItem('dbw-cal'); calView = 'grid'; render()");
+  check(await ev("document.querySelectorAll('.ygrid i').length") === 53 * 7, "year grid: 53 weeks of squares");
+  check(await ev("(() => { const g = document.querySelector('.gscroll'); return g.scrollLeft > 0 && g.scrollLeft + g.clientWidth >= g.scrollWidth - 2; })()"), "year grid opens on the newest weeks");
+  check(await ev("document.querySelector('.ygrid i.today').classList.contains('l4')"), "today's square is the darkest (workout + puzzles)");
+  await shot("progress-grid");
+  await click(".ygrid i.today");
+  check(await waitFor("!!document.querySelector('.dayview')") && await ev("document.querySelectorAll('.dayview .sumlist')[1].children.length") === 12
+    && await ev("document.querySelector('.dayview').textContent.includes('Daily workout finished')"), "tapping today opens the day: workout finished, 12 daily puzzles");
+  await shot("progress-day");
+  await click("[data-close]");
+  await click('[data-calv="month"]');
+  check(await ev("localStorage.getItem('dbw-cal')") === "month" && await ev("document.querySelector('.mc.today em')?.textContent") === "✓", "Month view: today has a ✓, and the choice is remembered");
+  check(await ev("document.querySelector('[data-calm=\"1\"]').disabled"), "can't go past this month");
+  await shot("progress-month");
+  const shownMonth = await ev("document.querySelector('.monthbar strong').textContent");
+  await click('[data-calm="-1"]');
+  check(await ev("document.querySelector('.monthbar strong').textContent") !== shownMonth, "‹ shows the month before");
+  await click('[data-calm="1"]');
+  check(await ev("[...document.querySelectorAll('.ptable')].every((t) => t.tBodies[0].rows.length === 3 && t.tBodies[0].rows[0].cells.length === 3)")
+    && await ev("document.querySelectorAll('.ptable').length") === 4, "Puzzles solved: a 3-row table (Solved, Fastest) for each puzzle");
+  await ev("document.querySelector('.ptable').scrollIntoView()");
+  await shot("progress-ptable");
+
+  // Saved data survives a reload.
+  const before = await ev("JSON.stringify(S)");
+  await cdp.send("Page.reload", {}, sid);
+  await waitFor("!!document.querySelector('#view h1')");
+  check(await ev("JSON.stringify(S)") === before, "progress survives a reload");
+  check(await waitFor("!!navigator.serviceWorker.controller", 5000), "service worker controls the page (offline ready)");
+
+  const errors = cdp.events.filter((e) => e.sessionId === sid && (e.method === "Runtime.exceptionThrown" || (e.method === "Runtime.consoleAPICalled" && e.params.type === "error")));
+  errors.forEach((e) => console.log("   ", JSON.stringify(e.params).slice(0, 300)));
+  check(errors.length === 0, "no script errors");
+} catch (e) {
+  check(false, e.stack || e.message);
+} finally {
+  try { await Promise.race([cdp?.send("Browser.close"), sleep(2000)]); } catch {}
+  await sleep(800);
+  const name = profile.split(/[\\/]/).pop();
+  try {
+    execFileSync("powershell", ["-NoProfile", "-Command",
+      `Get-CimInstance Win32_Process -Filter "name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${name}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: "ignore" });
+  } catch {}
+  server.close();
+  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+}
+console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+process.exit(failures ? 1 : 0);

@@ -1,0 +1,857 @@
+// The game and puzzle screens. Each runner draws into `el`, calls done({score, accuracy, line})
+// when it ends, and returns a stop() function that clears its timers (used when the player quits).
+(function (root) {
+  const G = root.Games, P = root.Puzzles;
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // Timers that can all be cleared at once.
+  function makeClock() {
+    const ids = new Set();
+    return {
+      after(ms, fn) {
+        const id = setTimeout(() => { ids.delete(id); fn(); }, ms);
+        ids.add(id);
+        return id;
+      },
+      every(ms, fn) {
+        const id = setInterval(fn, ms);
+        ids.add(id);
+        return id;
+      },
+      cancel(id) { clearTimeout(id); clearInterval(id); ids.delete(id); },
+      clear() { ids.forEach((id) => { clearTimeout(id); clearInterval(id); }); ids.clear(); },
+    };
+  }
+
+  // A countdown bar. Calls onEnd once when time runs out; stop() halts it early.
+  function countdown(clock, bar, seconds, onEnd) {
+    const end = performance.now() + seconds * 1000;
+    let over = false, id = null;
+    const tick = () => {
+      const left = Math.max(0, end - performance.now());
+      if (bar) bar.style.width = `${(left / (seconds * 1000)) * 100}%`;
+      if (left <= 0 && !over) {
+        over = true;
+        clock.cancel(id);
+        onEnd();
+      }
+    };
+    id = clock.every(100, tick);
+    tick();
+    return { get over() { return over; }, stop() { clock.cancel(id); } };
+  }
+
+  // Timer styles: "round" = one countdown for the whole game, "question" = one per question.
+  const eachQ = (opts) => opts.style === "question";
+
+  const frame = (seconds) => `
+    ${seconds ? '<div class="timebar"><i></i></div>' : ""}
+    <div class="hud"><span class="h-left"></span><span class="h-right"></span></div>
+    <div class="play"></div>`;
+
+  // Short flash on the play area for right/wrong.
+  function flash(el, good) {
+    el.classList.remove("flash-good", "flash-bad");
+    void el.offsetWidth;
+    el.classList.add(good ? "flash-good" : "flash-bad");
+  }
+
+  // Easy to hard inside one game: every `per` right answers, one level harder (at most +2).
+  const ramp = (level, correct, per) => Math.min(10, level + Math.min(2, Math.floor(correct / per)));
+
+  // ------------------------------------------------------------------------
+  // Timed question games share one loop: ask, wait for a tap, score, repeat.
+  // ------------------------------------------------------------------------
+  // In the "question" style each question has its own countdown (opts.each = {seconds, count})
+  // and the game ends after `count` questions; running out of time counts as a miss.
+  function questionLoop(el, { level, rng, done, seconds, per, minAnswers, ask, wrongCost = 0, style, each }) {
+    const perQ = style === "question";
+    const clock = makeClock();
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const bar = el.querySelector(".timebar i");
+    const hudL = el.querySelector(".h-left"), hudR = el.querySelector(".h-right");
+    let correct = 0, wrong = 0, late = 0, asked = 0, busy = false, qTimer = null;
+    const hud = () => {
+      hudL.textContent = perQ ? `Question ${asked} of ${each.count}` : `Right: ${correct}`;
+      hudR.textContent = `Level ${ramp(level, correct, per)}`;
+    };
+    const finish = () => {
+      clock.clear();
+      const attempts = correct + wrong + late;
+      done({
+        score: Math.max(0, correct * 10 - wrong * wrongCost),
+        accuracy: perQ ? correct / each.count : attempts ? (correct / Math.max(attempts, minAnswers)) : 0,
+        line: `${correct} right, ${wrong} wrong${late ? `, ${late} out of time` : ""}`,
+      });
+    };
+    const timer = perQ ? null : countdown(clock, bar, seconds, () => { if (!busy) finish(); });
+    const next = () => {
+      if (perQ ? asked >= each.count : timer.over) return finish();
+      asked++;
+      hud();
+      busy = false;
+      const reveal = ask(play, ramp(level, correct, per), (good) => {
+        if (busy) return;
+        busy = true;
+        qTimer?.stop();
+        good ? correct++ : wrong++;
+        flash(play, good);
+        clock.after(good ? 250 : 650, next);
+      }, clock);
+      if (perQ) {
+        qTimer = countdown(clock, bar, each.seconds, () => {
+          if (busy) return;
+          busy = true;
+          late++;
+          if (reveal) reveal();
+          play.insertAdjacentHTML("afterbegin", '<div class="timeup">Time\'s up</div>');
+          flash(play, false);
+          clock.after(900, next);
+        });
+      }
+    };
+    next();
+    return () => clock.clear();
+  }
+
+  // --- Quick count -------------------------------------------------------------
+  function count(el, opts) {
+    return questionLoop(el, {
+      ...opts, seconds: G.INFO.count.seconds, each: G.INFO.count.each, per: 5, minAnswers: 10,
+      ask(play, lvl, answer, clock) {
+        const q = G.countQuestion(lvl, opts.rng);
+        play.innerHTML = `
+          <div class="ask">Get ready…</div>
+          <div class="dotbox"></div>
+          <div class="choices"></div>`;
+        const box = play.querySelector(".dotbox");
+        let gone = false;
+        clock.after(500, () => {
+          if (gone) return;
+          box.innerHTML = q.dots.map((d) => `<i class="dot${q.ask === "all" ? "" : ` c-${d.color}`}" style="left:${(d.x * 100).toFixed(1)}%;top:${(d.y * 100).toFixed(1)}%"></i>`).join("");
+          const colourWord = `<b class="ink-${q.ask}">${q.ask.toUpperCase()}</b>`;
+          play.querySelector(".ask").innerHTML = q.ask === "all" ? "Count the dots" : `Count the ${colourWord} dots`;
+          const shownAt = performance.now();
+          // Hide after the flash time, measured on the next frames for accuracy.
+          const hide = () => {
+            if (gone) return;
+            if (performance.now() - shownAt < q.flashMs) return requestAnimationFrame(hide);
+            box.innerHTML = "";
+            play.querySelector(".ask").innerHTML = q.ask === "all" ? "How many dots?" : `How many ${colourWord} dots?`;
+            const ch = play.querySelector(".choices");
+            ch.innerHTML = q.choices.map((c) => `<button class="choice" data-v="${c}">${c}</button>`).join("");
+            ch.onclick = (e) => {
+              const b = e.target.closest(".choice");
+              if (!b) return;
+              const good = Number(b.dataset.v) === q.answer;
+              b.classList.add(good ? "good" : "bad");
+              if (!good) ch.querySelector(`[data-v="${q.answer}"]`).classList.add("good");
+              ch.onclick = null;
+              answer(good);
+            };
+          };
+          requestAnimationFrame(hide);
+        });
+        // Out of time: show the answer and stop taps.
+        return () => {
+          gone = true;
+          box.innerHTML = "";
+          const ch = play.querySelector(".choices");
+          ch.onclick = null;
+          const right = ch.querySelector(`[data-v="${q.answer}"]`);
+          if (right) right.classList.add("good");
+          else play.querySelector(".ask").textContent = `There were ${q.answer}`;
+        };
+      },
+    });
+  }
+
+  // --- Colour clash -------------------------------------------------------------
+  function clash(el, opts) {
+    return questionLoop(el, {
+      ...opts, seconds: G.INFO.clash.seconds, each: G.INFO.clash.each, per: 6, minAnswers: 18, wrongCost: 5,
+      ask(play, lvl, answer) {
+        const q = G.clashQuestion(lvl, opts.rng);
+        const order = opts.rng.shuffle(q.options);
+        play.innerHTML = `
+          <div class="rule ${q.rule}">${q.rule === "ink" ? "Tap the INK colour" : "Tap the WORD"}</div>
+          <div class="cword ink-${q.ink}">${q.word}</div>
+          <div class="choices">${order.map((c) => `<button class="choice cname" data-v="${c}">${c}</button>`).join("")}</div>`;
+        const ch = play.querySelector(".choices");
+        ch.onclick = (e) => {
+          const b = e.target.closest(".choice");
+          if (!b) return;
+          const good = b.dataset.v === q.answer;
+          b.classList.add(good ? "good" : "bad");
+          ch.onclick = null;
+          answer(good);
+        };
+        return () => {
+          ch.onclick = null;
+          ch.querySelector(`[data-v="${q.answer}"]`).classList.add("good");
+        };
+      },
+    });
+  }
+
+  // --- Maths sprint -------------------------------------------------------------
+  function maths(el, opts) {
+    return questionLoop(el, {
+      ...opts, seconds: G.INFO.maths.seconds, each: G.INFO.maths.each, per: 6, minAnswers: 12,
+      ask(play, lvl, answer) {
+        const q = G.mathsQuestion(lvl, opts.rng);
+        const want = String(q.answer);
+        let typed = "";
+        play.innerHTML = `
+          <div class="big">${q.text}</div>
+          <div class="answer"></div>
+          <div class="keypad">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="key" data-k="${n}">${n}</button>`).join("")}
+            <button class="key" data-k="del">⌫</button><button class="key" data-k="0">0</button><button class="key" data-k="skip">Skip</button>
+          </div>`;
+        const out = play.querySelector(".answer");
+        play.querySelector(".keypad").onclick = (e) => {
+          const k = e.target.closest(".key")?.dataset.k;
+          if (!k) return;
+          if (k === "del") typed = typed.slice(0, -1);
+          else if (k === "skip") {
+            out.textContent = want;
+            play.querySelector(".keypad").onclick = null;
+            return answer(false);
+          } else if (typed.length < 6) typed += k;
+          out.textContent = typed;
+          // Checks itself once enough digits are typed, so there's no Enter key.
+          if (typed.length >= want.length) {
+            const good = typed === want;
+            if (!good) out.innerHTML = `<s>${esc(typed)}</s> ${want}`;
+            play.querySelector(".keypad").onclick = null;
+            answer(good);
+          }
+        };
+        return () => {
+          play.querySelector(".keypad").onclick = null;
+          out.innerHTML = typed ? `<s>${esc(typed)}</s> ${want}` : want;
+        };
+      },
+    });
+  }
+
+  // --- What comes next ------------------------------------------------------------
+  const SHAPE_SVG = {
+    circle: '<circle cx="15" cy="15" r="12"/>',
+    triangle: '<polygon points="15,3 28,27 2,27"/>',
+    square: '<rect x="4" y="4" width="22" height="22" rx="2"/>',
+    diamond: '<polygon points="15,2 28,15 15,28 2,15"/>',
+    star: '<polygon points="15,2 18.5,11 28,11 20.5,17 23.5,27 15,21 6.5,27 9.5,17 2,11 11.5,11"/>',
+  };
+  const shapeHtml = (it) => it.t === "num" ? esc(it.v)
+    : `<svg class="shape" viewBox="0 0 30 30" style="fill:var(--c-${it.color})">${SHAPE_SVG[it.shape]}</svg>`;
+
+  function pattern(el, opts) {
+    return questionLoop(el, {
+      ...opts, seconds: G.INFO.pattern.seconds, each: G.INFO.pattern.each, per: 4, minAnswers: 8,
+      ask(play, lvl, answer) {
+        const q = G.patternQuestion(lvl, opts.rng);
+        play.innerHTML = `
+          <div class="ask">What goes in the gap?</div>
+          <div class="seq">${q.items.map((it) => it.t === "gap" ? '<span class="it q">?</span>' : `<span class="it">${shapeHtml(it)}</span>`).join("")}</div>
+          <div class="choices">${q.options.map((o) => `<button class="choice" data-v="${esc(o.key)}">${shapeHtml(o)}</button>`).join("")}</div>`;
+        const ch = play.querySelector(".choices");
+        ch.onclick = (e) => {
+          const b = e.target.closest(".choice");
+          if (!b) return;
+          const good = b.dataset.v === q.answer;
+          b.classList.add(good ? "good" : "bad");
+          if (!good) [...ch.children].find((c) => c.dataset.v === q.answer)?.classList.add("good");
+          ch.onclick = null;
+          answer(good);
+        };
+        return () => {
+          ch.onclick = null;
+          [...ch.children].find((c) => c.dataset.v === q.answer)?.classList.add("good");
+        };
+      },
+    });
+  }
+
+  // --- Memory grid ------------------------------------------------------------------
+  // Round style: one countdown for all six rounds. Question style: a countdown for each answer.
+  function grid(el, opts) {
+    const { level, rng, done } = opts;
+    const perQ = eachQ(opts);
+    const clock = makeClock();
+    const ROUNDS = 6;
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const bar = el.querySelector(".timebar i");
+    const hudL = el.querySelector(".h-left"), hudR = el.querySelector(".h-right");
+    let round = 0, right = 0, extra = 0, score = 0, late = 0, ended = false, turnTimer = null;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      clock.clear();
+      done({ score, accuracy: right / ROUNDS, line: `${right} of ${ROUNDS} rounds right${late ? `, ${late} out of time` : ""}` });
+    };
+    if (!perQ) countdown(clock, bar, G.INFO.grid.seconds, finish);
+
+    const nextRound = () => {
+      if (round >= ROUNDS) return finish();
+      round++;
+      if (perQ) bar.style.width = "100%";
+      const r = G.gridRound(level, rng, extra);
+      hudL.textContent = `Round ${round} of ${ROUNDS}`;
+      hudR.textContent = `${r.cells.length} squares`;
+      play.innerHTML = `<div class="ask">Watch…</div><div class="mgrid" style="grid-template-columns:repeat(${r.size},1fr)">${
+        Array.from({ length: r.size * r.size }, (_, i) => `<button class="mcell" data-i="${i}"></button>`).join("")}</div>`;
+      const cells = play.querySelectorAll(".mcell");
+      let k = 0;
+      const show = () => {
+        if (k > 0) cells[r.cells[k - 1]].classList.remove("lit");
+        if (k === r.cells.length) return clock.after(200, yourTurn);
+        cells[r.cells[k]].classList.add("lit");
+        k++;
+        clock.after(r.showMs, show);
+      };
+      clock.after(600, show);
+
+      const yourTurn = () => {
+        play.querySelector(".ask").textContent = "Your turn: tap them in order";
+        let pos = 0;
+        // A wrong tap or running out of time: show the rest, one square fewer next round.
+        const miss = (c) => {
+          play.querySelector(".mgrid").onclick = null;
+          turnTimer?.stop();
+          if (c) c.classList.add("miss");
+          r.cells.slice(pos).forEach((ci) => cells[ci].classList.add("lit"));
+          extra = Math.max(-1, extra - 1);
+          flash(play, false);
+          clock.after(1200, nextRound);
+        };
+        if (perQ) {
+          turnTimer = countdown(clock, bar, G.gridAnswerSeconds(r.cells.length), () => {
+            late++;
+            play.querySelector(".ask").textContent = "Time's up";
+            miss(null);
+          });
+        }
+        play.querySelector(".mgrid").onclick = (e) => {
+          const c = e.target.closest(".mcell");
+          if (!c) return;
+          const i = Number(c.dataset.i);
+          if (i === r.cells[pos]) {
+            c.classList.add("ok");
+            pos++;
+            if (pos === r.cells.length) {
+              play.querySelector(".mgrid").onclick = null;
+              turnTimer?.stop();
+              right++;
+              score += r.cells.length * 10;
+              extra = Math.min(2, extra + 1);  // at most 2 squares more than the level's own
+              flash(play, true);
+              clock.after(600, nextRound);
+            }
+          } else miss(c);
+        };
+      };
+    };
+    nextRound();
+    return () => clock.clear();
+  }
+
+  // --- Number target ----------------------------------------------------------------
+  // Tap numbers and signs; they line up in the formula box, with the answer shown as you go.
+  const OP_SIGN = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+  const fracText = (f) => (f.d === 1 ? String(f.n) : `${f.n}/${f.d}`);
+  const tokHtml = (tk) => tk.t === "num" ? `<span class="ftok n">${tk.v}</span>`
+    : tk.t === "op" ? `<span class="ftok o">${OP_SIGN[tk.v]}</span>` : `<span class="ftok p">${tk.t}</span>`;
+
+  function target(el, opts) {
+    const { level, rng, done } = opts;
+    const perQ = eachQ(opts), each = G.INFO.target.each;
+    const clock = makeClock();
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const bar = el.querySelector(".timebar i");
+    const hudL = el.querySelector(".h-left"), hudR = el.querySelector(".h-right");
+    let solved = 0, skipped = 0, late = 0, asked = 0, busy = false, qTimer = null;
+    const finish = () => {
+      clock.clear();
+      done({
+        score: solved * 20,
+        accuracy: perQ ? solved / each.count : solved / Math.max(solved + skipped, 4),
+        line: `${solved} solved, ${skipped} skipped${late ? `, ${late} out of time` : ""}`,
+      });
+    };
+    const timer = perQ ? null : countdown(clock, bar, G.INFO.target.seconds, () => { if (!busy) finish(); });
+
+    const nextPuzzle = () => {
+      if (perQ ? asked >= each.count : timer.over) return finish();
+      asked++;
+      busy = false;
+      const lvl = ramp(level, solved, 3);
+      const q = G.targetQuestion(lvl, rng);
+      hudL.textContent = perQ ? `Puzzle ${asked} of ${each.count}` : `Solved: ${solved}`;
+      hudR.textContent = `Level ${lvl}`;
+      const tiles = q.numbers.map((v, id) => ({ v, id }));
+      let tokens = [];
+
+      const draw = (msg = "") => {
+        const used = new Set(tokens.filter((t) => t.t === "num").map((t) => t.id));
+        const val = G.evalFormula(tokens);
+        const off = (ok) => (ok ? "" : "disabled");
+        play.innerHTML = `
+          <div class="target">Make<b>${q.target}</b></div>
+          <div class="formula${tokens.length ? "" : " empty"}" aria-live="polite">
+            <div class="ftokens">${tokens.length ? tokens.map(tokHtml).join("") : "Tap numbers and signs to build your formula"}</div>
+            <div class="fvalue">${val ? `= ${fracText(val)}` : ""}</div>
+          </div>
+          <div class="ntiles">${tiles.map((t) => `<button class="ntile" data-id="${t.id}" ${off(!used.has(t.id) && G.canAdd(tokens, "num"))}>${t.v}</button>`).join("")}</div>
+          <div class="ops">
+            ${[...q.ops].map((o) => `<button class="op" data-op="${o}" ${off(G.canAdd(tokens, "op"))}>${OP_SIGN[o]}</button>`).join("")}
+            <button class="op" data-par="(" ${off(G.canAdd(tokens, "("))}>(</button><button class="op" data-par=")" ${off(G.canAdd(tokens, ")"))}>)</button>
+          </div>
+          <div class="solution">${esc(msg)}</div>
+          <div class="row-btns">
+            <button class="btn ghost" data-act="undo" ${off(tokens.length)}>⌫ Undo</button>
+            <button class="btn ghost" data-act="clear" ${off(tokens.length)}>Clear</button>
+            <button class="btn ghost" data-act="skip">Skip</button>
+          </div>`;
+      };
+
+      // After each tap: solved when every number is used and the formula equals the target.
+      const afterTap = () => {
+        const usedAll = tokens.filter((t) => t.t === "num").length === tiles.length;
+        const val = G.evalFormula(tokens);
+        if (usedAll && val && val.d === 1 && val.n === q.target) {
+          draw();
+          solved++;
+          busy = true;
+          qTimer?.stop();
+          flash(play, true);
+          return clock.after(600, nextPuzzle);
+        }
+        if (usedAll && val) return draw(`That makes ${fracText(val)}, not ${q.target}. Undo or clear to try again.`);
+        if (usedAll && G.canAdd(tokens, ")")) return draw("Close the bracket to finish.");
+        draw();
+      };
+
+      draw();
+      if (perQ) {
+        qTimer = countdown(clock, bar, each.seconds, () => {
+          if (busy) return;
+          late++;
+          busy = true;
+          draw(`Time's up. One way: ${q.solution} = ${q.target}`);
+          flash(play, false);
+          clock.after(2400, nextPuzzle);
+        });
+      }
+      play.onclick = (e) => {
+        if (busy) return;
+        const b = e.target.closest("button");
+        if (!b || b.disabled) return;
+        if (b.dataset.id !== undefined) {
+          const t = tiles[Number(b.dataset.id)];
+          tokens = [...tokens, { t: "num", v: t.v, id: t.id }];
+          return afterTap();
+        }
+        if (b.dataset.op) { tokens = [...tokens, { t: "op", v: b.dataset.op }]; return afterTap(); }
+        if (b.dataset.par) { tokens = [...tokens, { t: b.dataset.par }]; return afterTap(); }
+        const act = b.dataset.act;
+        if (act === "undo") { tokens = tokens.slice(0, -1); return draw(); }
+        if (act === "clear") { tokens = []; return draw(); }
+        if (act === "skip") {
+          skipped++;
+          busy = true;
+          qTimer?.stop();
+          draw(`One way: ${q.solution} = ${q.target}`);
+          flash(play, false);
+          clock.after(2400, nextPuzzle);
+        }
+      };
+    };
+    nextPuzzle();
+    return () => clock.clear();
+  }
+
+  // --- Back memory ---------------------------------------------------------------------
+  // The letters come at a fixed pace, so the bar shows the whole run (round style)
+  // or each letter's time to answer (question style).
+  function back(el, opts) {
+    const { level, rng, done } = opts;
+    const perQ = eachQ(opts);
+    const clock = makeClock();
+    const s = G.backSequence(level, rng);
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const bar = el.querySelector(".timebar i");
+    let letterTimer = null;
+    if (!perQ) countdown(clock, bar, (800 + s.letters.length * s.stepMs) / 1000, () => {});
+    const hudL = el.querySelector(".h-left"), hudR = el.querySelector(".h-right");
+    hudR.textContent = `${s.n}-back`;
+    const pressed = new Array(s.letters.length).fill(false);
+    let i = -1, caught = 0, missed = 0, wrong = 0;
+    play.innerHTML = `
+      <div class="ask">Tap MATCH if the letter is the same as ${s.n === 1 ? "the one before" : `the one ${s.n} steps back`}</div>
+      <div class="letter"></div>
+      <div class="backstat" aria-live="polite">
+        <span class="ok">Caught <b data-k="caught">0</b></span>
+        <span class="miss">Missed <b data-k="missed">0</b></span>
+        <span class="bad">Wrong taps <b data-k="wrong">0</b></span>
+      </div>
+      <button class="btn match">MATCH</button>`;
+    const letter = play.querySelector(".letter"), btn = play.querySelector(".match");
+    // The running count under the letter: matches caught, matches missed, taps on a non-match.
+    const stat = () => {
+      play.querySelector('[data-k="caught"]').textContent = caught;
+      play.querySelector('[data-k="missed"]').textContent = missed;
+      play.querySelector('[data-k="wrong"]').textContent = wrong;
+    };
+    btn.onclick = () => {
+      if (i < s.n || pressed[i]) return;
+      pressed[i] = true;
+      s.targets[i] ? caught++ : wrong++;
+      stat();
+      flash(play, s.targets[i]);
+    };
+    const step = () => {
+      // A missed match shows red, and counts, as the next letter comes in.
+      if (i >= s.n && s.targets[i] && !pressed[i]) { missed++; stat(); flash(play, false); }
+      i++;
+      if (i >= s.letters.length) {
+        clock.clear();
+        const r = G.backAccuracy(s.targets, pressed, s.n);
+        return done({ score: r.score, accuracy: r.accuracy, line: `${r.hit} matches caught, ${r.miss} missed, ${r.fa} wrong taps` });
+      }
+      hudL.textContent = `${i + 1} of ${s.letters.length}`;
+      letter.textContent = s.letters[i];
+      if (perQ) {
+        letterTimer?.stop();
+        letterTimer = countdown(clock, bar, s.stepMs / 1000, () => {});
+      }
+      clock.after(s.stepMs * 0.75, () => (letter.textContent = ""));
+      clock.after(s.stepMs, step);
+    };
+    clock.after(800, step);
+    return () => clock.clear();
+  }
+
+  // =====================================================================================
+  // Puzzles: a countdown set by the difficulty (opts.limit seconds). Solving reports the
+  // seconds taken; running out of time reports {timeUp: true}.
+  // =====================================================================================
+  function stopwatch(clock, el, { limit, done }) {
+    const start = performance.now();
+    const text = el.querySelector(".h-right");
+    const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const show = () => {
+      const left = Math.max(0, Math.ceil(limit - (performance.now() - start) / 1000));
+      text.textContent = `${fmt(left)} left`;
+      text.classList.toggle("low", left <= 30);
+    };
+    clock.every(500, show);
+    show();
+    countdown(clock, el.querySelector(".timebar i"), limit, () => {
+      clock.clear();
+      el.querySelector(".play").style.pointerEvents = "none";
+      el.querySelector(".play").insertAdjacentHTML("afterbegin", `<div class="timeup">Time's up</div>`);
+      clock.after(1200, () => done({ timeUp: true }));
+    });
+    return () => Math.round((performance.now() - start) / 1000);
+  }
+
+  // --- Number grid --------------------------------------------------------------------
+  function numberGrid(el, opts) {
+    const { puzzle, done } = opts;
+    const clock = makeClock();
+    const { n, br, bc } = puzzle;
+    const spec = { n, br, bc };
+    const cells = puzzle.cells.slice();
+    const given = puzzle.cells.map(Boolean);
+    let sel = given.indexOf(false);
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const elapsed = stopwatch(clock, el, opts);
+    el.querySelector(".h-left").textContent = `${n}×${n}`;
+    const peers = P.peersOf(n, br, bc);
+
+    const big = n > 9;  // 16x16 and 25x25 keep tappable cells and scroll sideways
+    const draw = () => {
+      const bad = P.gridConflicts(cells, spec);
+      const scrollX = play.querySelector(".boardwrap")?.scrollLeft || 0;
+      play.innerHTML = `
+        <div class="boardwrap"><div class="board n${n}" style="grid-template-columns:repeat(${n},1fr)${big ? `;width:${n * 38}px;max-width:none` : ""}">${cells.map((v, i) => {
+          const r = Math.floor(i / n), c = i % n;
+          const cls = ["cell", given[i] && "given", i === sel && "sel", sel >= 0 && peers[sel].includes(i) && "peer", bad.has(i) && "conf",
+            br > 1 && (c + 1) % bc === 0 && c < n - 1 && "br", br > 1 && (r + 1) % br === 0 && r < n - 1 && "bb"].filter(Boolean).join(" ");
+          return `<button class="${cls}" data-i="${i}">${v || ""}</button>`;
+        }).join("")}</div></div>
+        ${big ? '<p class="muted small" style="text-align:center;margin:0 0 8px">Swipe the board to see all of it.</p>' : ""}
+        <div class="numpad${big ? " big" : ""}" style="grid-template-columns:repeat(${big ? 9 : Math.min(n + 1, 5)},1fr)">
+          ${Array.from({ length: n }, (_, k) => `<button class="key" data-v="${k + 1}">${k + 1}</button>`).join("")}
+          <button class="key" data-v="0">⌫</button>
+        </div>`;
+      // Redrawing replaces the board, so put the sideways scroll back where it was.
+      const wrap = play.querySelector(".boardwrap");
+      if (wrap) wrap.scrollLeft = scrollX;
+    };
+    draw();
+    play.onclick = (e) => {
+      const c = e.target.closest(".cell"), k = e.target.closest(".key");
+      if (c) {
+        const i = Number(c.dataset.i);
+        if (!given[i]) sel = i;
+        return draw();
+      }
+      if (k && sel >= 0 && !given[sel]) {
+        cells[sel] = Number(k.dataset.v);
+        draw();
+        if (cells.every((v, i) => v === puzzle.solution[i])) {
+          clock.clear();
+          const secs = elapsed();
+          clock.after(400, () => done({ seconds: secs }));
+        }
+      }
+    };
+    return () => clock.clear();
+  }
+
+  // --- Light path ------------------------------------------------------------------------
+  function lightPath(el, opts) {
+    const { puzzle, done } = opts;
+    const clock = makeClock();
+    const { n, source, exit } = puzzle;
+    const state = new Map(puzzle.mirrorCells.map((c, k) => [c, puzzle.start[k]]));
+    let moves = 0;
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const elapsed = stopwatch(clock, el, opts);
+    const S = 60, PAD = 30, W = n * S + PAD * 2;
+    const cx = (c) => PAD + c * S + S / 2, cy = (r) => PAD + r * S + S / 2;
+
+    const draw = () => {
+      el.querySelector(".h-left").textContent = `Moves: ${moves}`;
+      const { path, exit: out } = P.traceBeam(n, source, state);
+      const hitSet = new Set(path);
+      const pts = [[cx(source.c), cy(source.r)], ...path.map((i) => [cx(i % n), cy(Math.floor(i / n))])];
+      if (out) pts.push([cx(Math.max(-0.5, Math.min(n - 0.5, out.c))), cy(Math.max(-0.5, Math.min(n - 0.5, out.r)))]);
+      const exitHit = out && out.r === exit.r && out.c === exit.c;
+      const grid = [];
+      for (let k = 0; k <= n; k++) {
+        grid.push(`<line x1="${PAD}" y1="${PAD + k * S}" x2="${PAD + n * S}" y2="${PAD + k * S}" stroke="var(--line)"/>`);
+        grid.push(`<line x1="${PAD + k * S}" y1="${PAD}" x2="${PAD + k * S}" y2="${PAD + n * S}" stroke="var(--line)"/>`);
+      }
+      const mirrors = puzzle.mirrorCells.map((i) => {
+        const x = cx(i % n), y = cy(Math.floor(i / n)), d = S * 0.32;
+        const line = state.get(i) === 0
+          ? `<line class="mir" x1="${x - d}" y1="${y + d}" x2="${x + d}" y2="${y - d}"/>`
+          : `<line class="mir" x1="${x - d}" y1="${y - d}" x2="${x + d}" y2="${y + d}"/>`;
+        return `<g data-m="${i}"><rect class="hit" x="${x - S / 2}" y="${y - S / 2}" width="${S}" height="${S}"/><rect class="slot" x="${x - S / 2 + 3}" y="${y - S / 2 + 3}" width="${S - 6}" height="${S - 6}" rx="8"/>${line}</g>`;
+      }).join("");
+      const stars = puzzle.stars.map((i) =>
+        `<text class="star ${hitSet.has(i) ? "hit" : ""}" x="${cx(i % n)}" y="${cy(Math.floor(i / n)) + (n > 10 ? 15 : 9)}" text-anchor="middle"${n > 10 ? ' style="font-size:44px"' : ""}>★</text>`).join("");
+      const ex = cx(Math.max(-0.5, Math.min(n - 0.5, exit.c))), ey = cy(Math.max(-0.5, Math.min(n - 0.5, exit.r)));
+      play.innerHTML = `
+        <div class="${n > 10 ? "boardwide" : ""}"><svg class="lightsvg" viewBox="0 0 ${W} ${W}">
+          <rect class="bg" x="${PAD}" y="${PAD}" width="${n * S}" height="${n * S}" rx="6"/>
+          ${grid.join("")}
+          ${mirrors}
+          <polyline class="beam" points="${pts.map((p) => p.join(",")).join(" ")}"/>
+          ${stars}
+          <polygon class="src" points="${PAD - 26},${cy(source.r) - 10} ${PAD - 6},${cy(source.r)} ${PAD - 26},${cy(source.r) + 10}"/>
+          <circle class="exit ${exitHit ? "hit" : ""}" cx="${ex}" cy="${ey}" r="11"/>
+        </svg></div>
+        <p class="muted small" style="text-align:center">Tap a mirror to flip it. Light every ★ and reach the green circle.</p>`;
+    };
+    draw();
+    play.onclick = (e) => {
+      const g = e.target.closest("[data-m]");
+      if (!g) return;
+      const i = Number(g.dataset.m);
+      state.set(i, 1 - state.get(i));
+      moves++;
+      draw();
+      if (P.lightSolved(puzzle, state)) {
+        play.onclick = null;
+        clock.clear();
+        const secs = elapsed();
+        clock.after(700, () => done({ seconds: secs, moves }));
+      }
+    };
+    return () => clock.clear();
+  }
+
+  // --- Who has what -------------------------------------------------------------------------
+  function whoHasWhat(el, opts) {
+    const { puzzle, done } = opts;
+    const clock = makeClock();
+    const people = puzzle.names.length, facts = puzzle.cats.length;
+    const guess = Array.from({ length: facts }, () => new Array(people).fill(-1));
+    const used = new Set();
+    let sel = null;  // {f, p}
+    let checked = false;
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const elapsed = stopwatch(clock, el, opts);
+    el.querySelector(".h-left").textContent = `${people} people`;
+
+    const draw = () => {
+      const wrong = (f, p) => checked && guess[f][p] !== -1 && guess[f][p] !== puzzle.solution[f][p];
+      play.innerHTML = `
+        <table class="ltable">
+          <tr><th></th>${puzzle.cats.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>
+          ${puzzle.names.map((name, p) => `<tr><td>${esc(name)}</td>${puzzle.cats.map((c, f) => {
+            const v = guess[f][p];
+            const cls = ["lpick", v === -1 && "empty", sel && sel.f === f && sel.p === p && "sel", wrong(f, p) && "wrong"].filter(Boolean).join(" ");
+            return `<td><button class="${cls}" data-f="${f}" data-p="${p}">${v === -1 ? "?" : esc(c.items[v])}</button></td>`;
+          }).join("")}</tr>`).join("")}
+        </table>
+        <div class="picker">${sel ? puzzle.cats[sel.f].items.map((it, x) => `<button class="chip" data-x="${x}">${esc(it)}</button>`).join("") + '<button class="chip" data-x="-1">clear</button>'
+          : '<span class="muted small">Tap a ? to choose. Tap a clue to cross it off.</span>'}</div>
+        <h2>Clues</h2>
+        <ol class="clues">${puzzle.clues.map((c, k) => `<li data-k="${k}" class="${used.has(k) ? "used" : ""}">${esc(P.clueText(c, puzzle))}</li>`).join("")}</ol>
+        <div class="row-btns"><button class="btn ghost" data-act="check">Check</button></div>
+        <p class="solution"></p>`;
+    };
+    draw();
+    play.onclick = (e) => {
+      const cell = e.target.closest(".lpick"), chip = e.target.closest(".chip"), clue = e.target.closest(".clues li");
+      const act = e.target.closest("[data-act]");
+      if (cell) {
+        sel = { f: Number(cell.dataset.f), p: Number(cell.dataset.p) };
+        return draw();
+      }
+      if (chip && sel) {
+        const x = Number(chip.dataset.x);
+        // Each item belongs to one person: picking it again moves it here.
+        if (x >= 0) guess[sel.f].forEach((v, p) => { if (v === x) guess[sel.f][p] = -1; });
+        guess[sel.f][sel.p] = x;
+        sel = null;
+        checked = false;
+        draw();
+        const full = guess.every((row) => row.every((v) => v !== -1));
+        if (full && guess.every((row, f) => row.every((v, p) => v === puzzle.solution[f][p]))) {
+          play.onclick = null;
+          clock.clear();
+          const secs = elapsed();
+          clock.after(400, () => done({ seconds: secs }));
+        }
+        return;
+      }
+      if (clue) {
+        const k = Number(clue.dataset.k);
+        used.has(k) ? used.delete(k) : used.add(k);
+        return draw();
+      }
+      if (act) {
+        checked = true;
+        draw();
+        const wrongN = guess.reduce((n, row, f) => n + row.filter((v, p) => v !== -1 && v !== puzzle.solution[f][p]).length, 0);
+        const empty = guess.reduce((n, row) => n + row.filter((v) => v === -1).length, 0);
+        play.querySelector(".solution").textContent = wrongN
+          ? `${wrongN} ${wrongN === 1 ? "answer is" : "answers are"} wrong (shown in red).`
+          : empty ? `All correct so far. ${empty} left to fill.` : "";
+      }
+    };
+    return () => clock.clear();
+  }
+
+  // --- Pipe link ---------------------------------------------------------------------------
+  // Tap a tile to turn it clockwise; hold it (or tap in Lock mode) to lock it. Pipes joined to
+  // the source fill with water; a red dot marks a pipe end that leads nowhere.
+  function pipeLink(el, opts) {
+    const { puzzle, done } = opts;
+    const clock = makeClock();
+    const { n, wrap, source } = puzzle;
+    let masks = puzzle.start.slice();
+    const locked = new Set();
+    const history = [];
+    let moves = 0, lockMode = false, over = false;
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const elapsed = stopwatch(clock, el, opts);
+    const S = 60, W = n * S;
+    const ARM = { 1: [0, -1], 2: [1, 0], 4: [0, 1], 8: [-1, 0] };
+
+    const draw = () => {
+      el.querySelector(".h-left").textContent = `Moves: ${moves}`;
+      const { reached, leaks } = P.pipeFlow(masks, puzzle);
+      const cells = masks.map((m, i) => {
+        const x = (i % n) * S, y = Math.floor(i / n) * S, cx = x + S / 2, cy = y + S / 2;
+        const wet = reached.has(i);
+        const arms = [1, 2, 4, 8].filter((b) => m & b)
+          .map((b) => `<line x1="${cx}" y1="${cy}" x2="${cx + ARM[b][0] * S / 2}" y2="${cy + ARM[b][1] * S / 2}"/>`).join("");
+        // Each pipe is drawn twice: a wide dark outline, then the narrower pipe colour on top.
+        const end = P.armCount(m) === 1;
+        const outline = `<g class="ol">${arms}<circle cx="${cx}" cy="${cy}" r="${end ? 13 : 9}"/></g>`;
+        const fill = `<g class="in">${arms}<circle cx="${cx}" cy="${cy}" r="${end ? 9.5 : 5.5}"/>${end ? `<circle class="hole" cx="${cx}" cy="${cy}" r="4.5"/>` : ""}</g>`;
+        const pump = i === source ? `<circle class="pump" cx="${cx}" cy="${cy}" r="14"/>` : "";
+        return `<g class="ptile${wet ? " wet" : ""}${locked.has(i) ? " locked" : ""}" data-c="${i}">
+          <rect class="pbg" x="${x + 1}" y="${y + 1}" width="${S - 2}" height="${S - 2}" rx="6"/>
+          <g class="pipe">${outline}${fill}</g>${pump}</g>`;
+      }).join("");
+      play.innerHTML = `
+        <svg class="pipesvg${wrap ? " wrap" : ""}" viewBox="-2 -2 ${W + 4} ${W + 4}">${cells}</svg>
+        <p class="muted small" style="text-align:center;margin:0 0 10px">${reached.size} of ${masks.length} joined · ${leaks.length} open ${leaks.length === 1 ? "end" : "ends"}${wrap ? " · pipes wrap around the edges" : ""}</p>
+        <div class="row-btns">
+          <button class="btn ghost" data-act="undo" ${history.length ? "" : "disabled"}>⌫ Undo</button>
+          <button class="btn ghost" data-act="reset" ${moves ? "" : "disabled"}>Reset</button>
+          <button class="btn ${lockMode ? "" : "ghost"}" data-act="lock" aria-pressed="${lockMode}">🔒 Lock${lockMode ? ": on" : ""}</button>
+        </div>`;
+    };
+
+    const toggleLock = (i) => { locked.has(i) ? locked.delete(i) : locked.add(i); draw(); };
+    const rotate = (i) => {
+      if (locked.has(i)) return;
+      history.push(masks);
+      masks = masks.slice();
+      masks[i] = P.turn(masks[i], 1);
+      moves++;
+      draw();
+      if (P.pipesSolved(masks, puzzle)) {
+        over = true;
+        clock.clear();
+        const secs = elapsed();
+        clock.after(700, () => done({ seconds: secs, moves }));
+      }
+    };
+
+    draw();
+    // A short tap turns (or locks, in Lock mode); holding for half a second locks.
+    let press = null;
+    play.addEventListener("pointerdown", (e) => {
+      const g = e.target.closest("[data-c]");
+      if (!g || over) return;
+      const i = Number(g.dataset.c);
+      press = { i, held: false, timer: setTimeout(() => { press.held = true; toggleLock(i); }, 500) };
+    });
+    const release = (e) => {
+      if (!press) return;
+      clearTimeout(press.timer);
+      const g = e.target.closest && e.target.closest("[data-c]");
+      if (!press.held && g && Number(g.dataset.c) === press.i && !over) lockMode ? toggleLock(press.i) : rotate(press.i);
+      press = null;
+    };
+    play.addEventListener("pointerup", release);
+    play.addEventListener("pointercancel", () => { if (press) clearTimeout(press.timer); press = null; });
+    play.addEventListener("contextmenu", (e) => e.preventDefault());
+    play.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (!b || b.disabled || over) return;
+      if (b.dataset.act === "undo" && history.length) { masks = history.pop(); moves++; }
+      if (b.dataset.act === "reset") { history.push(masks); masks = puzzle.start.slice(); locked.clear(); moves = 0; history.length = 0; }
+      if (b.dataset.act === "lock") lockMode = !lockMode;
+      draw();
+    });
+    return () => clock.clear();
+  }
+
+  const api = {
+    esc,
+    games: { count, clash, maths, pattern, grid, target, back },
+    puzzles: { grid: numberGrid, light: lightPath, logic: whoHasWhat, pipes: pipeLink },
+  };
+  root.Play = api;
+})(this);

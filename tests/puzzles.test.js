@@ -1,0 +1,134 @@
+// node --test tests/puzzles.test.js
+const test = require("node:test");
+const assert = require("node:assert");
+const C = require("../docs/core.js");
+const P = require("../docs/puzzles.js");
+
+const SEEDS = 25;
+const timed = (fn) => {
+  const t = performance.now();
+  const r = fn();
+  return [r, performance.now() - t];
+};
+
+for (const tier of P.TIERS) {
+  test(`number grid (${tier}): exactly one solution, clues match it, made quickly`, () => {
+    let slowest = 0;
+    for (let s = 0; s < SEEDS; s++) {
+      const [p, ms] = timed(() => P.makeNumberGrid(tier, C.makeRng(`g:${tier}:${s}`)));
+      slowest = Math.max(slowest, ms);
+      const spec = P.GRID_SPECS[tier];
+      assert.strictEqual(P.countGridSolutions(p.cells, spec, 3), 1);
+      p.cells.forEach((v, i) => v && assert.strictEqual(v, p.solution[i]));
+      assert.strictEqual(P.gridConflicts(p.solution, spec).size, 0);
+      assert.ok(p.cells.filter(Boolean).length <= spec.keep + 6, `${p.cells.filter(Boolean).length} clues`);
+      assert.ok(P.solvesWithSingles(p.cells, spec), "finishable with simple, forced moves");
+    }
+    assert.ok(slowest < 1500, `slowest ${slowest.toFixed(0)} ms`);
+  });
+
+  test(`light path (${tier}): exactly one mirror setting works, and the start isn't it`, () => {
+    for (let s = 0; s < SEEDS; s++) {
+      const p = P.makeLightPath(tier, C.makeRng(`l:${tier}:${s}`));
+      assert.strictEqual(p.mirrorCells.length, P.LIGHT_SPECS[tier].mirrors);
+      assert.strictEqual(P.countLightSolutions(p, 3), 1);
+      const sol = new Map(p.mirrorCells.map((c, k) => [c, p.solution[k]]));
+      assert.ok(P.lightSolved(p, sol));
+      const start = new Map(p.mirrorCells.map((c, k) => [c, p.start[k]]));
+      assert.ok(!P.lightSolved(p, start));
+      assert.ok(p.stars.every((st) => !p.mirrorCells.includes(st)));
+    }
+  });
+
+  test(`who has what (${tier}): clues allow exactly one answer, none is redundant`, () => {
+    for (let s = 0; s < SEEDS; s++) {
+      const p = P.makeWhoHasWhat(tier, C.makeRng(`w:${tier}:${s}`));
+      const spec = P.LOGIC_SPECS[tier];
+      const all = P.allAssignments(spec.people, spec.facts);
+      assert.strictEqual(P.countMatching(all, p.clues), 1);
+      assert.ok(p.clues.every((c) => P.clueHolds(c, p.solution)));
+      p.clues.forEach((_, i) => assert.ok(P.countMatching(all, p.clues.filter((__, k) => k !== i)) > 1, "every clue is needed"));
+      p.clues.forEach((c) => assert.match(P.clueText(c, p), /^[A-Z].+\.$/));
+    }
+  });
+}
+
+test("beam rules: / and \\ turn the right way", () => {
+  // 3x3, beam enters row 1 heading right; "/" at the middle turns it up.
+  const up = P.traceBeam(3, { r: 1, c: -1, dir: 0 }, new Map([[4, 0]]));
+  assert.deepStrictEqual(up.path, [3, 4, 1]);
+  assert.deepStrictEqual(up.exit, { r: -1, c: 1 });
+  const down = P.traceBeam(3, { r: 1, c: -1, dir: 0 }, new Map([[4, 1]]));
+  assert.deepStrictEqual(down.path, [3, 4, 7]);
+  assert.deepStrictEqual(down.exit, { r: 3, c: 1 });
+});
+
+test("a date's puzzles are the same every time", () => {
+  for (const kind of Object.keys(P.KINDS)) {
+    for (const tier of P.TIERS) {
+      const seed = `2026-12-26:${kind}:${tier}`;
+      assert.deepStrictEqual(P.makePuzzle(kind, tier, C.makeRng(seed)), P.makePuzzle(kind, tier, C.makeRng(seed)));
+    }
+  }
+});
+
+test("grid conflicts spot a repeat in a row", () => {
+  const spec = P.GRID_SPECS.easy;
+  const cells = [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  assert.deepStrictEqual([...P.gridConflicts(cells, spec)].sort(), [0, 1]);
+});
+
+for (const tier of P.TIERS) {
+  test(`pipe link (${tier}): a joined tree, exactly one solution, scrambled start`, () => {
+    const spec = P.PIPE_SPECS[tier];
+    let slowest = 0;
+    for (let s = 0; s < SEEDS; s++) {
+      const [p, ms] = timed(() => P.makePipes(tier, C.makeRng(`p:${tier}:${s}`)));
+      slowest = Math.max(slowest, ms);
+      assert.strictEqual(p.n, spec.n);
+      assert.strictEqual(p.wrap, spec.wrap);
+      // every pipe end meets one coming back, and the water reaches every tile
+      assert.ok(P.pipesSolved(p.solution, p));
+      // a tree: n*n tiles joined by n*n - 1 links (half the pipe ends)
+      const ends = p.solution.reduce((a, m) => a + P.armCount(m), 0);
+      assert.strictEqual(ends / 2, p.n * p.n - 1);
+      assert.ok(p.solution.every((m) => P.armCount(m) >= 1 && P.armCount(m) <= 3));
+      assert.strictEqual(P.countPipeSolutions(p, 3), 1, "one solution");
+      assert.ok(p.unique);
+      assert.ok(!P.pipesSolved(p.start, p), "starts scrambled");
+      p.start.forEach((m, i) => assert.ok([0, 1, 2, 3].some((k) => P.turn(m, k) === p.solution[i]), "start is only turned"));
+    }
+    assert.ok(slowest < 1500, `slowest ${slowest.toFixed(0)} ms`);
+  });
+}
+
+test("pipe rules: turning, edges, wrapping, open ends", () => {
+  assert.strictEqual(P.turn(1), 2);       // up -> right
+  assert.strictEqual(P.turn(8), 1);       // left -> up
+  assert.strictEqual(P.turn(3, 4), 3);    // four turns = back
+  assert.strictEqual(P.pipeNeighbour(0, 1, 4, false), -1);  // above the top row
+  assert.strictEqual(P.pipeNeighbour(0, 1, 4, true), 12);   // wraps to the bottom row
+  assert.strictEqual(P.pipeNeighbour(3, 2, 4, true), 0);    // wraps to the left column
+  // two tiles side by side: right-pointing end + left-pointing end = joined, no leaks
+  const pz = { n: 2, wrap: false, source: 0 };
+  const flow = P.pipeFlow([2, 8, 0, 0], pz);
+  assert.deepStrictEqual([...flow.reached].sort(), [0, 1]);
+  assert.strictEqual(flow.leaks.length, 0);
+  assert.strictEqual(P.pipeFlow([1, 8, 0, 0], pz).leaks.length, 2);  // up off the edge, and an unmatched left end
+});
+
+test("light path solver agrees with trying every mirror setting (small boards)", () => {
+  const brute = (p, limit) => {
+    let c = 0;
+    for (let m = 0; m < 1 << p.mirrorCells.length; m++) {
+      const set = new Map(p.mirrorCells.map((x, k) => [x, (m >> k) & 1]));
+      if (P.lightSolved(p, set) && ++c >= limit) break;
+    }
+    return c;
+  };
+  for (let s = 0; s < 150; s++) {
+    const p = P.makeLightPath("easy", C.makeRng(`agree:${s}`));
+    p.stars = p.stars.slice(0, 1 + (s % 3));  // fewer stars, so many boards have several answers
+    assert.strictEqual(P.countLightSolutions(p, 5), Math.min(brute(p, 5), 5), `seed ${s}`);
+  }
+});

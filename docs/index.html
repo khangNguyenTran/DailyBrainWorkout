@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Brain Workout">
+<meta name="theme-color" content="#eef6fd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111923" media="(prefers-color-scheme: dark)">
+<title>Daily Brain Workout</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="font.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="view"></main>
+<nav id="tabs">
+  <button data-tab="today"><span class="ti">☀</span>Today</button>
+  <button data-tab="play"><span class="ti">▶</span>Play</button>
+  <button data-tab="progress"><span class="ti">↗</span>Progress</button>
+  <button data-tab="settings"><span class="ti">⚙</span>Settings</button>
+</nav>
+<div id="stage" hidden></div>
+<script src="core.js"></script>
+<script src="games.js"></script>
+<script src="puzzles.js"></script>
+<script src="play.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
