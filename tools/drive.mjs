@@ -146,9 +146,22 @@ async function solvePuzzle(kind, tier) {
   await waitFor("!!document.querySelector('.board, .lightsvg, .ltable, .pipesvg')");
   await shot(`puzzle-${kind}-${tier}`);
   if (kind === "light") {
-    const arrows = await ev("document.querySelectorAll('.beamarrows .barrow').length");
-    check(arrows >= 3 && arrows % 3 === 0 && await ev("!!document.querySelector('.barrow animateMotion[rotate=\"auto\"]')"), `light ${tier}: arrows ride the beam (${arrows / 3} group(s) of 3)`);
-    if (tier === "easy") { await sleep(1300); await shot("light-arrows"); }
+    // One arrow a second, 4 cells (240 units) apart, moved by a frame loop (not SVG animation).
+    await sleep(2300);
+    const ds = await ev("[...document.querySelectorAll('.beamarrows .barrow')].filter((a) => a.getAttribute('visibility') === 'visible').map((a) => Number(a.dataset.d))");
+    const gaps = ds.slice(1).map((d, k) => d - ds[k]);
+    check(ds.length >= 1 && gaps.every((g) => Math.abs(g - 240) <= 2) && !(await ev("!!document.querySelector('animateMotion')")),
+      `light ${tier}: single arrows ride the beam, one a second (${ds.length} on the beam)`);
+    if (tier === "easy") {
+      await shot("light-arrows");
+      // A flip redraws the board but the arrows carry on: their clock doesn't restart.
+      const t1 = await ev("Number(document.querySelector('.beamarrows').dataset.t)");
+      const m = await ev("window.__openPuzzle.mirrorCells[0]");
+      for (let k = 0; k < 2; k++) await ev(`document.querySelector('[data-m="${m}"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+      await sleep(100);
+      const t2 = await ev("Number(document.querySelector('.beamarrows').dataset.t)");
+      check(t2 > t1 && t2 - t1 < 1, `light: flipping a mirror doesn't restart the arrows (${t1.toFixed(2)} s -> ${t2.toFixed(2)} s)`);
+    }
   }
   // Nothing may stick out past the phone's width (the board may scroll inside its own box).
   const wide = await ev(`(() => { const st = document.getElementById('stage'); if (st.scrollWidth <= st.clientWidth + 1 && innerWidth === 390) return '';
@@ -369,6 +382,47 @@ try {
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
   await click(".quit");
+
+  // Hints: each puzzle has 3. One hint puts one right piece in place and locks it.
+  const HINTED = { grid: ".cell.hinted", light: ".lightsvg .hinted", logic: ".lpick.hinted", pipes: ".ptile.hinted" };
+  for (const kind of ["grid", "light", "logic", "pipes"]) {
+    await click('[data-tab="play"]');
+    await click(`[data-freep="${kind}"]`);
+    await click('[data-t="easy"]');
+    await waitFor("!!document.querySelector('[data-hint]')");
+    check(await ev("document.querySelector('[data-hint]').textContent") === "💡 Hint (3 left)", `${kind}: Hint button with 3 hints`);
+    await click("[data-hint]");
+    check(await ev(`document.querySelectorAll('${HINTED[kind]}').length`) === 1 && await ev("document.querySelector('[data-hint]').textContent") === "💡 Hint (2 left)",
+      `${kind}: a hint fills one piece and counts down`);
+    if (kind === "pipes") {
+      const i = await ev("Number(document.querySelector('.ptile.hinted').dataset.c)");
+      await ev(`(() => { ${TAP} tap(${i}); })()`);
+      check(await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 0", "pipes: a hinted tile can't be turned");
+    }
+    if (kind === "light") {
+      await ev("window.__layer = document.querySelector('.beamarrows')");
+    }
+    if (kind === "grid") {
+      await click("[data-hint]");
+      await click("[data-hint]");
+      check(await ev("document.querySelector('[data-hint]').disabled") && await ev("document.querySelector('[data-hint]').textContent") === "No hints left", "grid: after 3 hints the button is used up");
+      const bestBefore = await ev("S.puzzles['best|grid|easy'] ?? null");
+      await ev(`(() => { const p = window.__openPuzzle, q = (s) => document.querySelector(s);
+        p.solution.forEach((v, i) => { const c = q('.cell[data-i="' + i + '"]'); if (c.classList.contains('given') || c.textContent == v) return; c.click(); q('.key[data-v="' + v + '"]').click(); }); })()`);
+      check(await waitFor("!!document.querySelector('.result')") && await ev("document.querySelector('.result').textContent.includes('Solved with 3 hints')")
+        && await ev("S.puzzles['best|grid|easy'] ?? null") === bestBefore, "grid: solving after hints says so and doesn't set a fastest time");
+      await shot("solved-with-hints");
+      await click("[data-close]");
+      continue;
+    }
+    await shot(`hint-${kind}`);
+    await click(".quit");
+    if (kind === "light") {
+      const a = await ev("window.__layer.dataset.t");
+      await sleep(400);
+      check(await ev("window.__layer.dataset.t") === a, "light: closing the puzzle stops the arrows");
+    }
+  }
 
   // Every daily puzzle, every tier. Hell is hidden until that puzzle's Hard is solved.
   await click('[data-tab="today"]');

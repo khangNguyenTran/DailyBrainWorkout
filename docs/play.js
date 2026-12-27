@@ -7,8 +7,15 @@
 
   // Timers that can all be cleared at once.
   function makeClock() {
-    const ids = new Set();
+    const ids = new Set(), loops = new Set();
     return {
+      // Calls fn on every screen frame until clear().
+      loop(fn) {
+        const token = {};
+        loops.add(token);
+        const step = () => { if (!loops.has(token)) return; fn(); requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+      },
       after(ms, fn) {
         const id = setTimeout(() => { ids.delete(id); fn(); }, ms);
         ids.add(id);
@@ -20,7 +27,7 @@
         return id;
       },
       cancel(id) { clearTimeout(id); clearInterval(id); ids.delete(id); },
-      clear() { ids.forEach((id) => { clearTimeout(id); clearInterval(id); }); ids.clear(); },
+      clear() { ids.forEach((id) => { clearTimeout(id); clearInterval(id); }); ids.clear(); loops.clear(); },
     };
   }
 
@@ -542,6 +549,27 @@
   // Puzzles: a countdown set by the difficulty (opts.limit seconds). Solving reports the
   // seconds taken; running out of time reports {timeUp: true}.
   // =====================================================================================
+  // The Hint button under a puzzle: 3 hints. give() puts one right piece in place and locks it,
+  // or returns false when there's nothing left to give. off() disables it once the puzzle ends.
+  const HINTS = 3;
+  function hintButton(el, opts, give) {
+    if (opts.show) return { used: () => 0, off() {} };
+    let left = HINTS, ended = false;
+    el.insertAdjacentHTML("beforeend", '<div class="hintbar"><button class="btn ghost" data-hint></button></div>');
+    const btn = el.querySelector("[data-hint]");
+    const show = () => {
+      btn.textContent = left ? `💡 Hint (${left} left)` : "No hints left";
+      btn.disabled = !left || ended;
+    };
+    btn.onclick = () => {
+      if (!left || ended || give() === false) return;
+      left--;
+      show();
+    };
+    show();
+    return { used: () => HINTS - left, off() { ended = true; show(); } };
+  }
+
   // opts.show = {state, label}: a finished board shown after time ran out (the answer, or the
   // player's own board), with no clock and no taps; big boards can still be scrolled.
   // snapshot() = the player's board, handed over as done({timeUp, state}) when time runs out.
@@ -566,6 +594,7 @@
     countdown(clock, el.querySelector(".timebar i"), limit, () => {
       clock.clear();
       el.querySelector(".play").style.pointerEvents = "none";
+      el.querySelector("[data-hint]")?.setAttribute("disabled", "");
       el.querySelector(".play").insertAdjacentHTML("afterbegin", `<div class="timeup">Time's up</div>`);
       const state = snapshot();
       clock.after(1200, () => done({ timeUp: true, state }));
@@ -581,6 +610,7 @@
     const spec = { n, br, bc };
     const cells = (opts.show ? opts.show.state : puzzle.cells).slice();
     const given = puzzle.cells.map(Boolean);
+    const hinted = new Set();
     let sel = opts.show ? -1 : given.indexOf(false);
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
@@ -595,7 +625,7 @@
       play.innerHTML = `
         <div class="boardwrap"><div class="board n${n}" style="grid-template-columns:repeat(${n},1fr)${big ? `;width:${n * 38}px;max-width:none` : ""}">${cells.map((v, i) => {
           const r = Math.floor(i / n), c = i % n;
-          const cls = ["cell", given[i] && "given", i === sel && "sel", sel >= 0 && peers[sel].includes(i) && "peer", !opts.show && bad.has(i) && "conf", opts.show && !given[i] && v && v !== puzzle.solution[i] && "wrong",
+          const cls = ["cell", given[i] && "given", hinted.has(i) && "hinted", i === sel && "sel", sel >= 0 && peers[sel].includes(i) && "peer", !opts.show && bad.has(i) && "conf", opts.show && !given[i] && v && v !== puzzle.solution[i] && "wrong",
             br > 1 && (c + 1) % bc === 0 && c < n - 1 && "br", br > 1 && (r + 1) % br === 0 && r < n - 1 && "bb"].filter(Boolean).join(" ");
           return `<button class="${cls}" data-i="${i}">${v || ""}</button>`;
         }).join("")}</div></div>
@@ -619,36 +649,31 @@
       if (k && sel >= 0 && !given[sel]) {
         cells[sel] = Number(k.dataset.v);
         draw();
-        if (cells.every((v, i) => v === puzzle.solution[i])) {
-          clock.clear();
-          const secs = elapsed();
-          clock.after(400, () => done({ seconds: secs }));
-        }
+        checkDone();
       }
     };
+    const checkDone = () => {
+      if (!cells.every((v, i) => v === puzzle.solution[i])) return;
+      hint.off();
+      play.onclick = null;
+      clock.clear();
+      const secs = elapsed();
+      clock.after(400, () => done({ seconds: secs, hints: hint.used() }));
+    };
+    // Hint: the selected cell if it's empty or wrong, else a wrong number, else an empty cell.
+    const hint = hintButton(el, opts, () => {
+      const open = cells.map((v, i) => i).filter((i) => !given[i] && cells[i] !== puzzle.solution[i]);
+      if (!open.length) return false;
+      const wrongs = open.filter((i) => cells[i]);
+      const i = open.includes(sel) ? sel : wrongs.length ? wrongs[0] : open[Math.floor(Math.random() * open.length)];
+      cells[i] = puzzle.solution[i];
+      given[i] = true;
+      hinted.add(i);
+      sel = i;
+      draw();
+      checkDone();
+    });
     return () => clock.clear();
-  }
-
-  // Arrows riding the beam from the source to where it ends: a group of 3 sets off every
-  // second, all at the same speed (4 cells a second), so a long beam carries several groups.
-  function beamArrows(pts, size) {
-    const d = "M" + pts.map((p) => p.join(",")).join(" L");
-    let len = 0;
-    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    const travel = Math.max(0.6, len / 240);   // seconds from source to end
-    const cycle = Math.ceil(travel);           // each arrow's loop; one group per second fills it
-    const end = (travel / cycle).toFixed(3);   // share of the loop spent moving
-    let out = "";
-    for (let k = 0; k < cycle; k++) {
-      for (let j = 0; j < 3; j++) {
-        const begin = `${(k + j * 0.14).toFixed(2)}s`;
-        out += `<path class="barrow" d="M${-8 * size},${-7 * size} L${4 * size},0 L${-8 * size},${7 * size} Z" opacity="0">
-          <animateMotion path="${d}" dur="${cycle}s" begin="${begin}" repeatCount="indefinite" rotate="auto" calcMode="linear" keyPoints="0;1;1" keyTimes="0;${end};1"/>
-          <animate attributeName="opacity" values="1;0" keyTimes="0;${end}" calcMode="discrete" dur="${cycle}s" begin="${begin}" repeatCount="indefinite"/>
-        </path>`;
-      }
-    }
-    return `<g class="beamarrows">${out}</g>`;
   }
 
   // --- Light path ------------------------------------------------------------------------
@@ -657,18 +682,25 @@
     const clock = makeClock();
     const { n, source, exit } = puzzle;
     const state = new Map(puzzle.mirrorCells.map((c, k) => [c, (opts.show ? opts.show.state : puzzle.start)[k]]));
-    let moves = 0;
+    const hinted = new Set();
+    let moves = 0, pts = [];
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
     const elapsed = stopwatch(clock, el, opts, () => puzzle.mirrorCells.map((c) => state.get(c)));
     const S = 60, PAD = 30, W = n * S + PAD * 2;
     const cx = (c) => PAD + c * S + S / 2, cy = (r) => PAD + r * S + S / 2;
+    // The picture is made once: board below, arrows in the middle, stars on top. A tap redraws
+    // the board and stars only, so the arrows never restart.
+    play.innerHTML = `
+      <div class="${n > 10 ? "boardwide" : ""}"><svg class="lightsvg" viewBox="0 0 ${W} ${W}"><g class="lb"></g><g class="beamarrows"></g><g class="lt"></g></svg></div>
+      <p class="muted small" style="text-align:center">Tap a mirror to flip it. Light every ★ and reach the green circle.</p>`;
+    const lb = play.querySelector(".lb"), lt = play.querySelector(".lt"), layer = play.querySelector(".beamarrows");
 
     const draw = () => {
       el.querySelector(".h-left").textContent = `Moves: ${moves}`;
       const { path, exit: out } = P.traceBeam(n, source, state);
       const hitSet = new Set(path);
-      const pts = [[cx(source.c), cy(source.r)], ...path.map((i) => [cx(i % n), cy(Math.floor(i / n))])];
+      pts = [[cx(source.c), cy(source.r)], ...path.map((i) => [cx(i % n), cy(Math.floor(i / n))])];
       if (out) pts.push([cx(Math.max(-0.5, Math.min(n - 0.5, out.c))), cy(Math.max(-0.5, Math.min(n - 0.5, out.r)))]);
       const exitHit = out && out.r === exit.r && out.c === exit.c;
       const grid = [];
@@ -681,39 +713,86 @@
         const line = state.get(i) === 0
           ? `<line class="mir" x1="${x - d}" y1="${y + d}" x2="${x + d}" y2="${y - d}"/>`
           : `<line class="mir" x1="${x - d}" y1="${y - d}" x2="${x + d}" y2="${y + d}"/>`;
-        return `<g data-m="${i}"><rect class="hit" x="${x - S / 2}" y="${y - S / 2}" width="${S}" height="${S}"/><rect class="slot" x="${x - S / 2 + 3}" y="${y - S / 2 + 3}" width="${S - 6}" height="${S - 6}" rx="8"/>${line}</g>`;
+        return `<g data-m="${i}"${hinted.has(i) ? ' class="hinted"' : ""}><rect class="hit" x="${x - S / 2}" y="${y - S / 2}" width="${S}" height="${S}"/><rect class="slot" x="${x - S / 2 + 3}" y="${y - S / 2 + 3}" width="${S - 6}" height="${S - 6}" rx="8"/>${line}</g>`;
       }).join("");
       const stars = puzzle.stars.map((i) =>
         `<text class="star ${hitSet.has(i) ? "hit" : ""}" x="${cx(i % n)}" y="${cy(Math.floor(i / n)) + (n > 10 ? 15 : 9)}" text-anchor="middle"${n > 10 ? ' style="font-size:44px"' : ""}>★</text>`).join("");
       const ex = cx(Math.max(-0.5, Math.min(n - 0.5, exit.c))), ey = cy(Math.max(-0.5, Math.min(n - 0.5, exit.r)));
-      play.innerHTML = `
-        <div class="${n > 10 ? "boardwide" : ""}"><svg class="lightsvg" viewBox="0 0 ${W} ${W}">
+      lb.innerHTML = `
           <rect class="bg" x="${PAD}" y="${PAD}" width="${n * S}" height="${n * S}" rx="6"/>
           ${grid.join("")}
           ${mirrors}
-          <polyline class="beam" points="${pts.map((p) => p.join(",")).join(" ")}"/>
-          ${beamArrows(pts, n > 10 ? 2.4 : 1.5)}
+          <polyline class="beam" points="${pts.map((p) => p.join(",")).join(" ")}"/>`;
+      lt.innerHTML = `
           ${stars}
           <polygon class="src" points="${PAD - 26},${cy(source.r) - 10} ${PAD - 6},${cy(source.r)} ${PAD - 26},${cy(source.r) + 10}"/>
-          <circle class="exit ${exitHit ? "hit" : ""}" cx="${ex}" cy="${ey}" r="11"/>
-        </svg></div>
-        <p class="muted small" style="text-align:center">Tap a mirror to flip it. Light every ★ and reach the green circle.</p>`;
+          <circle class="exit ${exitHit ? "hit" : ""}" cx="${ex}" cy="${ey}" r="11"/>`;
     };
+
+    // Arrows: one leaves the source every second and rides the beam at 4 cells a second.
+    // Positions come from the time since the puzzle opened, so after a flip each arrow carries
+    // on from where it was along the new beam (and goes if the beam is now shorter).
+    const SPEED = 4 * S, t0 = performance.now(), size = n > 10 ? 2.4 : 1.5;
+    const arrowShape = `M${-8 * size},${-7 * size} L${4 * size},0 L${-8 * size},${7 * size} Z`;
+    const pool = [];
+    const moveArrows = () => {
+      const t = (performance.now() - t0) / 1000;
+      layer.dataset.t = t.toFixed(3);
+      const lens = [];
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) { lens.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); total += lens[i - 1]; }
+      const ds = [];
+      for (let d = (t % 1) * SPEED; d <= Math.min(total, t * SPEED); d += SPEED) ds.push(d);
+      while (pool.length < ds.length) {
+        const a = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        a.setAttribute("class", "barrow");
+        a.setAttribute("d", arrowShape);
+        layer.appendChild(a);
+        pool.push(a);
+      }
+      pool.forEach((a, k) => {
+        if (k >= ds.length) return a.setAttribute("visibility", "hidden");
+        let d = ds[k], seg = 0;
+        while (seg < lens.length - 1 && d > lens[seg]) d -= lens[seg++];
+        const [x0, y0] = pts[seg], [x1, y1] = pts[seg + 1], f = lens[seg] ? d / lens[seg] : 0;
+        const deg = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
+        a.setAttribute("transform", `translate(${(x0 + (x1 - x0) * f).toFixed(1)},${(y0 + (y1 - y0) * f).toFixed(1)}) rotate(${deg.toFixed(0)})`);
+        a.setAttribute("visibility", "visible");
+        a.dataset.d = ds[k].toFixed(0);
+      });
+    };
+    if (!(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches)) clock.loop(moveArrows);
+
     draw();
     play.onclick = (e) => {
       const g = e.target.closest("[data-m]");
       if (!g) return;
       const i = Number(g.dataset.m);
+      if (hinted.has(i)) return;
       state.set(i, 1 - state.get(i));
       moves++;
       draw();
-      if (P.lightSolved(puzzle, state)) {
-        play.onclick = null;
-        clock.clear();
-        const secs = elapsed();
-        clock.after(700, () => done({ seconds: secs, moves }));
-      }
+      checkDone();
     };
+    const checkDone = () => {
+      if (!P.lightSolved(puzzle, state)) return;
+      hint.off();
+      play.onclick = null;
+      clock.clear();
+      const secs = elapsed();
+      clock.after(700, () => done({ seconds: secs, moves, hints: hint.used() }));
+    };
+    // Hint: the first wrong mirror along the beam, else any wrong mirror.
+    const hint = hintButton(el, opts, () => {
+      const right = (c) => state.get(c) === puzzle.solution[puzzle.mirrorCells.indexOf(c)];
+      const onBeam = P.traceBeam(n, source, state).path.filter((c) => state.has(c) && !right(c));
+      const i = onBeam[0] ?? puzzle.mirrorCells.find((c) => !right(c));
+      if (i === undefined) return false;
+      state.set(i, 1 - state.get(i));
+      hinted.add(i);
+      draw();
+      checkDone();
+    });
     return () => clock.clear();
   }
 
@@ -727,6 +806,7 @@
     const groups = P.clueGroups(puzzle);
     let sel = null;  // {f, p}
     let checked = !!opts.show;  // the player's board shows its wrong answers in red
+    const hinted = new Set();     // "f:p" boxes filled by a hint (locked)
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
     const elapsed = stopwatch(clock, el, opts, () => guess.map((row) => row.slice()));
@@ -739,7 +819,7 @@
           <tr><th></th>${puzzle.cats.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>
           ${puzzle.names.map((name, p) => `<tr><td>${esc(name)}</td>${puzzle.cats.map((c, f) => {
             const v = guess[f][p];
-            const cls = ["lpick", v === -1 && "empty", sel && sel.f === f && sel.p === p && "sel", wrong(f, p) && "wrong"].filter(Boolean).join(" ");
+            const cls = ["lpick", v === -1 && "empty", hinted.has(`${f}:${p}`) && "hinted", sel && sel.f === f && sel.p === p && "sel", wrong(f, p) && "wrong"].filter(Boolean).join(" ");
             return `<td><button class="${cls}" data-f="${f}" data-p="${p}">${v === -1 ? "?" : esc(c.items[v])}</button></td>`;
           }).join("")}</tr>`).join("")}
         </table>
@@ -755,24 +835,19 @@
       const cell = e.target.closest(".lpick"), chip = e.target.closest(".chip"), clue = e.target.closest(".clues li");
       const act = e.target.closest("[data-act]");
       if (cell) {
+        if (hinted.has(`${cell.dataset.f}:${cell.dataset.p}`)) return;
         sel = { f: Number(cell.dataset.f), p: Number(cell.dataset.p) };
         return draw();
       }
       if (chip && sel) {
         const x = Number(chip.dataset.x);
-        // Each item belongs to one person: picking it again moves it here.
-        if (x >= 0) guess[sel.f].forEach((v, p) => { if (v === x) guess[sel.f][p] = -1; });
-        guess[sel.f][sel.p] = x;
+        // A hint's item stays where the hint put it.
+        if (x >= 0 && guess[sel.f].some((v, p) => v === x && hinted.has(`${sel.f}:${p}`))) return;
+        place(sel.f, sel.p, x);
         sel = null;
         checked = false;
         draw();
-        const full = guess.every((row) => row.every((v) => v !== -1));
-        if (full && guess.every((row, f) => row.every((v, p) => v === puzzle.solution[f][p]))) {
-          play.onclick = null;
-          clock.clear();
-          const secs = elapsed();
-          clock.after(400, () => done({ seconds: secs }));
-        }
+        checkDone();
         return;
       }
       if (clue) {
@@ -790,6 +865,31 @@
           : empty ? `All correct so far. ${empty} left to fill.` : "";
       }
     };
+    // Each item belongs to one person: picking it again moves it here.
+    const place = (f, p, x) => {
+      if (x >= 0) guess[f].forEach((v, q) => { if (v === x) guess[f][q] = -1; });
+      guess[f][p] = x;
+    };
+    const checkDone = () => {
+      if (!guess.every((row, f) => row.every((v, p) => v === puzzle.solution[f][p]))) return;
+      hint.off();
+      play.onclick = null;
+      clock.clear();
+      const secs = elapsed();
+      clock.after(400, () => done({ seconds: secs, hints: hint.used() }));
+    };
+    // Hint: the selected box if it's empty or wrong, else a wrong one, else an empty one.
+    const hint = hintButton(el, opts, () => {
+      const open = [];
+      guess.forEach((row, f) => row.forEach((v, p) => { if (v !== puzzle.solution[f][p]) open.push({ f, p, v }); }));
+      if (!open.length) return false;
+      const pick = open.find((o) => sel && o.f === sel.f && o.p === sel.p) || open.find((o) => o.v !== -1) || open[0];
+      place(pick.f, pick.p, puzzle.solution[pick.f][pick.p]);
+      hinted.add(`${pick.f}:${pick.p}`);
+      sel = null;
+      draw();
+      checkDone();
+    });
     return () => clock.clear();
   }
 
@@ -802,6 +902,7 @@
     const { n, wrap, source } = puzzle;
     let masks = (opts.show ? opts.show.state : puzzle.start).slice();
     const locked = new Set();
+    const hinted = new Set();  // tiles a hint turned into place: locked for good
     const history = [];
     let moves = 0, lockMode = false, over = false;
     el.innerHTML = frame(true);
@@ -823,7 +924,7 @@
         const outline = `<g class="ol">${arms}<circle cx="${cx}" cy="${cy}" r="${end ? 13 : 9}"/></g>`;
         const fill = `<g class="in">${arms}<circle cx="${cx}" cy="${cy}" r="${end ? 9.5 : 5.5}"/>${end ? `<circle class="hole" cx="${cx}" cy="${cy}" r="4.5"/>` : ""}</g>`;
         const pump = i === source ? `<circle class="pump" cx="${cx}" cy="${cy}" r="14"/>` : "";
-        return `<g class="ptile${wet ? " wet" : ""}${locked.has(i) ? " locked" : ""}" data-c="${i}">
+        return `<g class="ptile${wet ? " wet" : ""}${locked.has(i) ? " locked" : ""}${hinted.has(i) ? " hinted" : ""}" data-c="${i}">
           <rect class="pbg" x="${x + 1}" y="${y + 1}" width="${S - 2}" height="${S - 2}" rx="6"/>
           <g class="pipe">${outline}${fill}</g>${pump}</g>`;
       }).join("");
@@ -837,7 +938,9 @@
         </div>`;
     };
 
-    const toggleLock = (i) => { locked.has(i) ? locked.delete(i) : locked.add(i); draw(); };
+    const toggleLock = (i) => { if (hinted.has(i)) return; locked.has(i) ? locked.delete(i) : locked.add(i); draw(); };
+    // Undo and Reset never take back a hint's tiles.
+    const keepHints = () => { hinted.forEach((i) => { masks[i] = puzzle.solution[i]; locked.add(i); }); };
     const rotate = (i) => {
       if (locked.has(i)) return;
       history.push(masks);
@@ -845,12 +948,15 @@
       masks[i] = P.turn(masks[i], 1);
       moves++;
       draw();
-      if (P.pipesSolved(masks, puzzle)) {
-        over = true;
-        clock.clear();
-        const secs = elapsed();
-        clock.after(700, () => done({ seconds: secs, moves }));
-      }
+      checkDone();
+    };
+    const checkDone = () => {
+      if (!P.pipesSolved(masks, puzzle)) return;
+      over = true;
+      hint.off();
+      clock.clear();
+      const secs = elapsed();
+      clock.after(700, () => done({ seconds: secs, moves, hints: hint.used() }));
     };
 
     draw();
@@ -875,10 +981,24 @@
     play.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act]");
       if (!b || b.disabled || over) return;
-      if (b.dataset.act === "undo" && history.length) { masks = history.pop(); moves++; }
+      if (b.dataset.act === "undo" && history.length) { masks = history.pop().slice(); moves++; }
       if (b.dataset.act === "reset") { history.push(masks); masks = puzzle.start.slice(); locked.clear(); moves = 0; history.length = 0; }
       if (b.dataset.act === "lock") lockMode = !lockMode;
+      keepHints();
       draw();
+    });
+    // Hint: a wrong tile the water already reaches, else any wrong tile.
+    const hint = hintButton(el, opts, () => {
+      if (over) return false;
+      const { reached } = P.pipeFlow(masks, puzzle);
+      const wrong = masks.map((m, i) => i).filter((i) => masks[i] !== puzzle.solution[i]);
+      if (!wrong.length) return false;
+      const i = wrong.find((k) => reached.has(k)) ?? wrong[0];
+      masks = masks.slice();
+      hinted.add(i);
+      keepHints();
+      draw();
+      checkDone();
     });
     return () => clock.clear();
   }

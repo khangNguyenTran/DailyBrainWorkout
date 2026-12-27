@@ -418,9 +418,17 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .showing .play .row-btns, .showing .play .picker, .showing .play > p.muted { display: none; }
 
 /* Light path: arrows riding the beam show which way the light goes */
-.lightsvg .barrow { fill: var(--gold); stroke: var(--card); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .lightsvg .beamarrows { display: none; } }
 .showing .play .numpad { display: none; }
 .showhead { margin: 22px 0 4px; }
 .cell.wrong { color: var(--bad); text-decoration: line-through; }
 [data-part="mine"] .clues, [data-part="mine"] .play > h2 { display: none; }
+
+/* Hints: one button under each puzzle; what a hint filled in is marked and locked */
+.hintbar { display: flex; justify-content: center; margin: 4px 0 10px; }
+.hintbar .btn { width: auto; padding: 0 22px; }
+.cell.hinted { color: #9a6500; }
+@media (prefers-color-scheme: dark) { .cell.hinted { color: var(--gold); } }
+.lpick.hinted { border: 2px solid var(--gold); }
+.lightsvg .hinted .slot { fill: color-mix(in srgb, var(--gold) 30%, var(--card)); }
+.ptile.hinted .pbg { stroke: var(--gold); stroke-width: 3; }
+.lightsvg .barrow { fill: var(--gold); stroke: var(--card); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }

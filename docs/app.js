@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -389,7 +389,7 @@ function startPuzzle(body, kind, tier, daily) {
     stopCurrent = Play.puzzles[kind](body, {
       puzzle,
       limit: Puzzles.TIME_LIMITS[kind][tier],
-      done: ({ seconds, timeUp, state }) => {
+      done: ({ seconds, timeUp, state, hints = 0 }) => {
         stopCurrent = null;
         if (timeUp) {
           body.innerHTML = `
@@ -416,7 +416,8 @@ function startPuzzle(body, kind, tier, daily) {
         const hellOpens = tier === "hard" && !S.puzzles[solvedKey];
         S.puzzles[solvedKey] = (S.puzzles[solvedKey] || 0) + 1;
         const bestKey = `best|${kind}|${tier}`;
-        const best = S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey];
+        // A solve that used hints still counts as solved, but not as a fastest time.
+        const best = !hints && (S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey]);
         if (best) S.puzzles[bestKey] = seconds;
         save();
         body.innerHTML = `
@@ -424,6 +425,7 @@ function startPuzzle(body, kind, tier, daily) {
             <h1>Solved!</h1>
             <div class="score">${fmtTime(seconds)}</div>
             ${best ? "<p><b>Your fastest yet!</b></p>" : ""}
+            ${hints ? `<p class="muted">Solved with ${hints} ${hints === 1 ? "hint" : "hints"} · hinted solves don't count for your fastest time</p>` : ""}
             ${hellOpens ? `<p class="hellnote">🔥 Hell is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
             <div class="row-btns">
