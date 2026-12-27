@@ -1,3 +1,4 @@
 .taste-skill/
 versions/
 __pycache__/
+*.md
