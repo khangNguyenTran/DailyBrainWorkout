@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -389,7 +389,7 @@ function startPuzzle(body, kind, tier, daily) {
     stopCurrent = Play.puzzles[kind](body, {
       puzzle,
       limit: Puzzles.TIME_LIMITS[kind][tier],
-      done: ({ seconds, timeUp }) => {
+      done: ({ seconds, timeUp, state }) => {
         stopCurrent = null;
         if (timeUp) {
           body.innerHTML = `
@@ -406,7 +406,7 @@ function startPuzzle(body, kind, tier, daily) {
             </div>`;
           body.querySelector("[data-close]").onclick = closeStage;
           body.querySelector("[data-again]").onclick = () => startPuzzle(body, kind, tier, daily);
-          body.querySelector("[data-show]").onclick = () => showAnswer(body, kind, tier, daily, puzzle);
+          body.querySelector("[data-show]").onclick = () => showAnswer(body, kind, tier, daily, puzzle, state);
           return;
         }
         const key = puzzleKey(daily ? today() : "free", kind, tier);
@@ -439,19 +439,22 @@ function startPuzzle(body, kind, tier, daily) {
   }, 30);
 }
 
-// After time runs out: the same puzzle screen with the answer filled in, and no taps.
-function showAnswer(body, kind, tier, daily, puzzle) {
+// After time runs out: the answer, then the player's own board below it to compare.
+function showAnswer(body, kind, tier, daily, puzzle, mine) {
   setTitle(`${Puzzles.KINDS[kind].name} · ${TIER_LABEL[tier]} · answer`);
-  const solved = kind === "grid" ? { ...puzzle, cells: puzzle.solution.slice() }
-    : kind === "light" || kind === "pipes" ? { ...puzzle, start: puzzle.solution.slice() } : puzzle;
-  stopCurrent = Play.puzzles[kind](body, { puzzle: solved, show: true, done: () => {} });
-  body.insertAdjacentHTML("beforeend", `
+  body.innerHTML = `
+    <div class="showpart" data-part="answer"></div>
+    <h2 class="showhead">Your board when time ran out</h2>
+    <div class="showpart" data-part="mine"></div>
     <div class="row-btns">
       <button class="btn ghost" data-close>Done</button>
       <button class="btn" data-again>Try again</button>
-    </div>`);
+    </div>`;
+  const run = (part, state, label) => Play.puzzles[kind](body.querySelector(`[data-part="${part}"]`), { puzzle, show: { state, label }, done: () => {} });
+  const stops = [run("answer", puzzle.solution, "Answer"), run("mine", mine, "Your board")];
+  stopCurrent = () => stops.forEach((f) => f());
   body.querySelector("[data-close]").onclick = closeStage;
-  body.querySelector("[data-again]").onclick = () => { if (stopCurrent) stopCurrent(); startPuzzle(body, kind, tier, daily); };
+  body.querySelector("[data-again]").onclick = () => { stopCurrent(); stopCurrent = null; startPuzzle(body, kind, tier, daily); };
 }
 
 // --- Progress ---------------------------------------------------------------------------------

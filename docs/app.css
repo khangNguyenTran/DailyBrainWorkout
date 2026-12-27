@@ -420,3 +420,7 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 /* Light path: arrows riding the beam show which way the light goes */
 .lightsvg .barrow { fill: var(--gold); stroke: var(--card); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .lightsvg .beamarrows { display: none; } }
+.showing .play .numpad { display: none; }
+.showhead { margin: 22px 0 4px; }
+.cell.wrong { color: var(--bad); text-decoration: line-through; }
+[data-part="mine"] .clues, [data-part="mine"] .play > h2 { display: none; }

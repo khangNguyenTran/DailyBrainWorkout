@@ -47,7 +47,7 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 | Who has what: work out who has which item from the clues (clues about one person are one sentence) | 3 people × 2 facts | 4 × 2 | 4 × 3 | 4 × 4 |
 | Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges | 9×9, wrapping |
 
-Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Done | Show | Try again (Show displays the solved puzzle), and the puzzle doesn't count as solved.
+Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Done | Show | Try again (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
 
 Every puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Hard and Hell are long because of their size.
 

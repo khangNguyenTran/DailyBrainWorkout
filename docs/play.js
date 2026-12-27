@@ -542,15 +542,17 @@
   // Puzzles: a countdown set by the difficulty (opts.limit seconds). Solving reports the
   // seconds taken; running out of time reports {timeUp: true}.
   // =====================================================================================
-  // opts.show = the answer is being shown after time ran out: no clock, no taps.
-  function stopwatch(clock, el, { limit, done, show }) {
+  // opts.show = {state, label}: a finished board shown after time ran out (the answer, or the
+  // player's own board), with no clock and no taps; big boards can still be scrolled.
+  // snapshot() = the player's board, handed over as done({timeUp, state}) when time runs out.
+  function stopwatch(clock, el, { limit, done, show }, snapshot) {
     const start = performance.now();
     const text = el.querySelector(".h-right");
     if (show) {
       el.classList.add("showing");
-      text.textContent = "Answer";
+      text.textContent = show.label;
       el.querySelector(".timebar").remove();
-      el.querySelector(".play").style.pointerEvents = "none";
+      for (const t of ["click", "pointerdown", "pointerup"]) el.addEventListener(t, (e) => e.stopPropagation(), true);
       return () => 0;
     }
     const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -565,7 +567,8 @@
       clock.clear();
       el.querySelector(".play").style.pointerEvents = "none";
       el.querySelector(".play").insertAdjacentHTML("afterbegin", `<div class="timeup">Time's up</div>`);
-      clock.after(1200, () => done({ timeUp: true }));
+      const state = snapshot();
+      clock.after(1200, () => done({ timeUp: true, state }));
     });
     return () => Math.round((performance.now() - start) / 1000);
   }
@@ -576,12 +579,12 @@
     const clock = makeClock();
     const { n, br, bc } = puzzle;
     const spec = { n, br, bc };
-    const cells = puzzle.cells.slice();
+    const cells = (opts.show ? opts.show.state : puzzle.cells).slice();
     const given = puzzle.cells.map(Boolean);
-    let sel = given.indexOf(false);
+    let sel = opts.show ? -1 : given.indexOf(false);
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
-    const elapsed = stopwatch(clock, el, opts);
+    const elapsed = stopwatch(clock, el, opts, () => cells.slice());
     el.querySelector(".h-left").textContent = `${n}×${n}`;
     const peers = P.peersOf(n, br, bc);
 
@@ -592,7 +595,7 @@
       play.innerHTML = `
         <div class="boardwrap"><div class="board n${n}" style="grid-template-columns:repeat(${n},1fr)${big ? `;width:${n * 38}px;max-width:none` : ""}">${cells.map((v, i) => {
           const r = Math.floor(i / n), c = i % n;
-          const cls = ["cell", given[i] && "given", i === sel && "sel", sel >= 0 && peers[sel].includes(i) && "peer", bad.has(i) && "conf",
+          const cls = ["cell", given[i] && "given", i === sel && "sel", sel >= 0 && peers[sel].includes(i) && "peer", !opts.show && bad.has(i) && "conf", opts.show && !given[i] && v && v !== puzzle.solution[i] && "wrong",
             br > 1 && (c + 1) % bc === 0 && c < n - 1 && "br", br > 1 && (r + 1) % br === 0 && r < n - 1 && "bb"].filter(Boolean).join(" ");
           return `<button class="${cls}" data-i="${i}">${v || ""}</button>`;
         }).join("")}</div></div>
@@ -653,11 +656,11 @@
     const { puzzle, done } = opts;
     const clock = makeClock();
     const { n, source, exit } = puzzle;
-    const state = new Map(puzzle.mirrorCells.map((c, k) => [c, puzzle.start[k]]));
+    const state = new Map(puzzle.mirrorCells.map((c, k) => [c, (opts.show ? opts.show.state : puzzle.start)[k]]));
     let moves = 0;
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
-    const elapsed = stopwatch(clock, el, opts);
+    const elapsed = stopwatch(clock, el, opts, () => puzzle.mirrorCells.map((c) => state.get(c)));
     const S = 60, PAD = 30, W = n * S + PAD * 2;
     const cx = (c) => PAD + c * S + S / 2, cy = (r) => PAD + r * S + S / 2;
 
@@ -719,14 +722,14 @@
     const { puzzle, done } = opts;
     const clock = makeClock();
     const people = puzzle.names.length, facts = puzzle.cats.length;
-    const guess = opts.show ? puzzle.solution.map((row) => row.slice()) : Array.from({ length: facts }, () => new Array(people).fill(-1));
+    const guess = opts.show ? opts.show.state.map((row) => row.slice()) : Array.from({ length: facts }, () => new Array(people).fill(-1));
     const used = new Set();  // crossed-off lines (index into groups)
     const groups = P.clueGroups(puzzle);
     let sel = null;  // {f, p}
-    let checked = false;
+    let checked = !!opts.show;  // the player's board shows its wrong answers in red
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
-    const elapsed = stopwatch(clock, el, opts);
+    const elapsed = stopwatch(clock, el, opts, () => guess.map((row) => row.slice()));
     el.querySelector(".h-left").textContent = `${people} people`;
 
     const draw = () => {
@@ -797,13 +800,13 @@
     const { puzzle, done } = opts;
     const clock = makeClock();
     const { n, wrap, source } = puzzle;
-    let masks = puzzle.start.slice();
+    let masks = (opts.show ? opts.show.state : puzzle.start).slice();
     const locked = new Set();
     const history = [];
     let moves = 0, lockMode = false, over = false;
     el.innerHTML = frame(true);
     const play = el.querySelector(".play");
-    const elapsed = stopwatch(clock, el, opts);
+    const elapsed = stopwatch(clock, el, opts, () => masks.slice());
     const S = 60, W = n * S;
     const ARM = { 1: [0, -1], 2: [1, 0], 4: [0, 1], 8: [-1, 0] };
 

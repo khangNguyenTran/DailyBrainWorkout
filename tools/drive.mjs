@@ -356,12 +356,15 @@ try {
   check(!(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: not counted as solved");
   check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Done|Show|Try again", "Time's up buttons: Done | Show | Try again");
   await shot("puzzle-timeup");
-  // Show: the same puzzle, solved, with no clock and no taps.
-  const solvedMasks = await ev("JSON.stringify(window.__openPuzzle.solution)");
+  // Show: the answer, then the player's board as it was when time ran out; no clock, no taps.
   await click("[data-show]");
-  check(await waitFor("document.querySelector('.hud .h-right')?.textContent === 'Answer'") && !(await ev("!!document.querySelector('.timebar')"))
-    && await ev("document.querySelector('.play').style.pointerEvents") === "none", "Show: the answer screen has no clock and takes no taps");
-  check(await ev("document.querySelector('.play').textContent.includes('16 of 16 joined')") && await ev("JSON.stringify(window.__openPuzzle.solution)") === solvedMasks, "Show: every pipe is joined");
+  check(await waitFor("document.querySelectorAll('.showpart .hud .h-right').length === 2")
+    && await ev("[...document.querySelectorAll('.showpart .hud .h-right')].map((e) => e.textContent).join('|')") === "Answer|Your board"
+    && !(await ev("!!document.querySelector('.showpart .timebar')")), "Show: the answer, then your board, with no clock");
+  check(await ev("document.querySelector('[data-part=\"answer\"] .play').textContent.includes('16 of 16 joined')"), "Show: the answer has every pipe joined");
+  check(await ev("document.querySelector('[data-part=\"mine\"] .play').textContent.includes('of 16 joined')"), `Show: your board is the one left when time ran out`);
+  await ev(`(() => { ${TAP} const t = document.querySelector('[data-part="mine"] [data-c="0"] .pbg'); for (const k of ['pointerdown', 'pointerup']) t.dispatchEvent(new PointerEvent(k, { bubbles: true })); })()`);
+  check(await ev("document.querySelector('[data-part=\"mine\"] .h-left').textContent") === "Moves: 0", "Show: taps don't change the boards");
   await shot("puzzle-show");
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
