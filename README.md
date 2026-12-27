@@ -97,9 +97,8 @@ Every random choice comes from a generator seeded with the date (and the game or
   - the streak, saved data surviving a reload, offline mode, and no script errors.
 
 ## New version
-After a change: bump `VERSION` in `docs/app.js` and `CACHE` in `docs/sw.js`, then commit and `git push`. Pages updates in a minute or two; the phone picks it up the next time the app is opened online.
-
 1. Change `VERSION` in `docs/app.js` and `CACHE` in `docs/sw.js`.
 2. Add an entry at the top of `CHANGELOG.md`.
 3. Run the tests.
 4. Run `python tools/snapshot.py`.
+5. Commit and `git push`. Pages updates in a minute or two; the phone gets the new version the next time the app is opened online.
