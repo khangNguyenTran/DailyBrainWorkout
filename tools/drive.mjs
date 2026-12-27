@@ -353,7 +353,9 @@ try {
   await click(".quit");
   // Back to Whole round from Settings.
   await click('[data-tab="settings"]');
+  check(await ev("document.querySelector('.setting .note').textContent.startsWith('Every question has its own countdown')"), "Settings explains only Each question while it's picked");
   await click('[data-ts="round"]');
+  check(await ev("document.querySelector('.setting .note').textContent.startsWith('One countdown for the whole game')") && !(await ev("document.querySelector('.setting .note').textContent.includes('Every question')")), "Settings explains only Whole round after switching");
   check(await ev("localStorage.getItem('dbw-timer')") === "round" && await ev("document.querySelector('[data-ts=\"round\"]').getAttribute('aria-pressed')") === "true", "Settings switches the timer style back");
   await shot("settings-timer");
 

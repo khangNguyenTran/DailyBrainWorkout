@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.7.2";
+const VERSION = "0.7.3";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -584,7 +584,9 @@ function settingsView() {
     <section class="card setting">
       <h2>Timer</h2>
       ${timerSwitch()}
-      <p class="note">Whole round: one countdown for each game, answer as many as you can. Each question: every question has its own countdown and the game ends after a set number. Puzzles always have a countdown set by how hard they are.</p>
+      <p class="note">${timerStyle === "question"
+        ? "Every question has its own countdown, and the game ends after a set number of questions. Running out of time counts as a miss."
+        : "One countdown for the whole game: answer as many as you can before it ends."} Puzzles always have a countdown set by how hard they are.</p>
     </section>
     <section class="card setting">
       <h2>Backup</h2>
