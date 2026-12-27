@@ -141,3 +141,20 @@ test("day activity and shade", () => {
   delete s.puzzles[`${d}|grid|easy`];
   assert.strictEqual(C.dayLevel(C.dayActivity(s, d)), 3);
 });
+
+test("old saved data: Number grid times move up one tier; other puzzles stay", () => {
+  const s = C.normalize({ schema: 1, puzzles: { "2026-12-26|grid|easy": 90, "solved|grid|hard": 2, "best|grid|medium": 400, "2026-12-26|light|easy": 30 } });
+  assert.deepStrictEqual(s.puzzles, { "2026-12-26|grid|medium": 90, "solved|grid|hell": 2, "best|grid|hard": 400, "2026-12-26|light|easy": 30 });
+  // already-new data (and a backup saved after the change) is left alone
+  assert.deepStrictEqual(C.normalize({ schema: 2, puzzles: { "solved|grid|easy": 1 } }).puzzles, { "solved|grid|easy": 1 });
+  assert.deepStrictEqual(C.normalize(JSON.parse(JSON.stringify(s))).puzzles, s.puzzles);
+});
+
+test("Hell opens only after that puzzle's Hard is solved", () => {
+  const T = ["easy", "medium", "hard", "hell"];
+  const s = C.emptyState();
+  assert.deepStrictEqual(C.unlockedTiers(s, "light", T), ["easy", "medium", "hard"]);
+  s.puzzles["solved|light|hard"] = 1;
+  assert.deepStrictEqual(C.unlockedTiers(s, "light", T), T);
+  assert.deepStrictEqual(C.unlockedTiers(s, "pipes", T), ["easy", "medium", "hard"]);
+});

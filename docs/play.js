@@ -542,17 +542,25 @@
   // Puzzles: a countdown set by the difficulty (opts.limit seconds). Solving reports the
   // seconds taken; running out of time reports {timeUp: true}.
   // =====================================================================================
-  function stopwatch(clock, el, { limit, done }) {
+  // opts.show = the answer is being shown after time ran out: no clock, no taps.
+  function stopwatch(clock, el, { limit, done, show }) {
     const start = performance.now();
     const text = el.querySelector(".h-right");
+    if (show) {
+      el.classList.add("showing");
+      text.textContent = "Answer";
+      el.querySelector(".timebar").remove();
+      el.querySelector(".play").style.pointerEvents = "none";
+      return () => 0;
+    }
     const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    const show = () => {
+    const tick = () => {
       const left = Math.max(0, Math.ceil(limit - (performance.now() - start) / 1000));
       text.textContent = `${fmt(left)} left`;
       text.classList.toggle("low", left <= 30);
     };
-    clock.every(500, show);
-    show();
+    clock.every(500, tick);
+    tick();
     countdown(clock, el.querySelector(".timebar i"), limit, () => {
       clock.clear();
       el.querySelector(".play").style.pointerEvents = "none";
@@ -618,6 +626,28 @@
     return () => clock.clear();
   }
 
+  // Arrows riding the beam from the source to where it ends: a group of 3 sets off every
+  // second, all at the same speed (4 cells a second), so a long beam carries several groups.
+  function beamArrows(pts, size) {
+    const d = "M" + pts.map((p) => p.join(",")).join(" L");
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const travel = Math.max(0.6, len / 240);   // seconds from source to end
+    const cycle = Math.ceil(travel);           // each arrow's loop; one group per second fills it
+    const end = (travel / cycle).toFixed(3);   // share of the loop spent moving
+    let out = "";
+    for (let k = 0; k < cycle; k++) {
+      for (let j = 0; j < 3; j++) {
+        const begin = `${(k + j * 0.14).toFixed(2)}s`;
+        out += `<path class="barrow" d="M${-8 * size},${-7 * size} L${4 * size},0 L${-8 * size},${7 * size} Z" opacity="0">
+          <animateMotion path="${d}" dur="${cycle}s" begin="${begin}" repeatCount="indefinite" rotate="auto" calcMode="linear" keyPoints="0;1;1" keyTimes="0;${end};1"/>
+          <animate attributeName="opacity" values="1;0" keyTimes="0;${end}" calcMode="discrete" dur="${cycle}s" begin="${begin}" repeatCount="indefinite"/>
+        </path>`;
+      }
+    }
+    return `<g class="beamarrows">${out}</g>`;
+  }
+
   // --- Light path ------------------------------------------------------------------------
   function lightPath(el, opts) {
     const { puzzle, done } = opts;
@@ -659,6 +689,7 @@
           ${grid.join("")}
           ${mirrors}
           <polyline class="beam" points="${pts.map((p) => p.join(",")).join(" ")}"/>
+          ${beamArrows(pts, n > 10 ? 2.4 : 1.5)}
           ${stars}
           <polygon class="src" points="${PAD - 26},${cy(source.r) - 10} ${PAD - 6},${cy(source.r)} ${PAD - 26},${cy(source.r) + 10}"/>
           <circle class="exit ${exitHit ? "hit" : ""}" cx="${ex}" cy="${ey}" r="11"/>
@@ -688,8 +719,9 @@
     const { puzzle, done } = opts;
     const clock = makeClock();
     const people = puzzle.names.length, facts = puzzle.cats.length;
-    const guess = Array.from({ length: facts }, () => new Array(people).fill(-1));
-    const used = new Set();
+    const guess = opts.show ? puzzle.solution.map((row) => row.slice()) : Array.from({ length: facts }, () => new Array(people).fill(-1));
+    const used = new Set();  // crossed-off lines (index into groups)
+    const groups = P.clueGroups(puzzle);
     let sel = null;  // {f, p}
     let checked = false;
     el.innerHTML = frame(true);
@@ -711,7 +743,7 @@
         <div class="picker">${sel ? puzzle.cats[sel.f].items.map((it, x) => `<button class="chip" data-x="${x}">${esc(it)}</button>`).join("") + '<button class="chip" data-x="-1">clear</button>'
           : '<span class="muted small">Tap a ? to choose. Tap a clue to cross it off.</span>'}</div>
         <h2>Clues</h2>
-        <ol class="clues">${puzzle.clues.map((c, k) => `<li data-k="${k}" class="${used.has(k) ? "used" : ""}">${esc(P.clueText(c, puzzle))}</li>`).join("")}</ol>
+        <ol class="clues">${groups.map((g, k) => `<li data-k="${k}" class="${used.has(k) ? "used" : ""}">${esc(g.text)}</li>`).join("")}</ol>
         <div class="row-btns"><button class="btn ghost" data-act="check">Check</button></div>
         <p class="solution"></p>`;
     };

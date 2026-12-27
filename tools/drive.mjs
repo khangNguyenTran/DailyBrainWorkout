@@ -15,6 +15,7 @@ const EDGE = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C
 const HTTP_PORT = 8790;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
+const PROBE_DONE = Symbol("probe done");
 const check = (ok, msg) => { console.log(`${ok ? "pass" : "FAIL"}  ${msg}`); if (!ok) failures++; };
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
@@ -144,6 +145,16 @@ const TAP = `const tap = (i) => { for (const t of ['pointerdown', 'pointerup']) 
 async function solvePuzzle(kind, tier) {
   await waitFor("!!document.querySelector('.board, .lightsvg, .ltable, .pipesvg')");
   await shot(`puzzle-${kind}-${tier}`);
+  if (kind === "light") {
+    const arrows = await ev("document.querySelectorAll('.beamarrows .barrow').length");
+    check(arrows >= 3 && arrows % 3 === 0 && await ev("!!document.querySelector('.barrow animateMotion[rotate=\"auto\"]')"), `light ${tier}: arrows ride the beam (${arrows / 3} group(s) of 3)`);
+    if (tier === "easy") { await sleep(1300); await shot("light-arrows"); }
+  }
+  // Nothing may stick out past the phone's width (the board may scroll inside its own box).
+  const wide = await ev(`(() => { const st = document.getElementById('stage'); if (st.scrollWidth <= st.clientWidth + 1 && innerWidth === 390) return '';
+    const vw = 390; const bad = [...st.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > vw + 1 && !e.closest('.boardwrap'));
+    return st.scrollWidth + 'px: ' + bad.slice(0, 4).map((e) => e.tagName + '.' + e.className.baseVal ?? e.className).join(', '); })()`);
+  check(!wide, `${kind} ${tier}: fits the screen width${wide ? " (too wide " + wide + ")" : ""}`);
   const seed = `${await ev("Core.dateKey()")}:${kind}:${tier}`;
   if (kind === "pipes") {
     if (tier === "easy") {
@@ -160,7 +171,7 @@ async function solvePuzzle(kind, tier) {
       await click('[data-act="lock"]');
       check(await ev("document.querySelectorAll('.ptile.locked').length") === 0, "pipes: tapping again in Lock mode unlocks it");
     }
-    if (tier === "hard") await shot("puzzle-pipes-hard");
+    
     await ev(`(() => {
       ${TAP}
       const p = Puzzles.makePuzzle('pipes', ${JSON.stringify(tier)}, Core.makeRng(${JSON.stringify(seed)}));
@@ -179,12 +190,13 @@ async function solvePuzzle(kind, tier) {
     } else if (p.kind === 'light') {
       p.mirrorCells.forEach((c, k) => { if (p.start[k] !== p.solution[k]) q('[data-m="' + c + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     } else {
+      if (document.querySelectorAll('.clues li').length !== Puzzles.clueGroups(p).length) throw new Error('clue lines do not match clueGroups');
       p.solution.forEach((row, f) => row.forEach((x, person) => { q('.lpick[data-f="' + f + '"][data-p="' + person + '"]').click(); q('.chip[data-x="' + x + '"]').click(); }));
     }
   })()`);
   const ok = await waitFor("!!document.querySelector('.result')", 5000);
   check(ok, `${kind} ${tier}: solving it shows "Solved!"`);
-  if (ok && tier === "hard") await shot(`solved-${kind}`);
+  if (ok && tier === "hell") await shot(`solved-${kind}`);
 }
 
 try {
@@ -209,6 +221,12 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SPEED_HOOK }, sid);
   await cdp.send("Page.navigate", { url: `http://127.0.0.1:${HTTP_PORT}/` }, sid);
   await waitFor("!!document.querySelector('#view h1')");
+  // PROBE=file.js runs only that script (an async function body given ev, click, shot, sleep, waitFor, check).
+  if (process.env.PROBE) {
+    const AsyncFunction = (async () => {}).constructor;
+    await new AsyncFunction("ev", "click", "shot", "sleep", "waitFor", "check", readFileSync(process.env.PROBE, "utf8"))(ev, click, shot, sleep, waitFor, check);
+    throw PROBE_DONE;
+  }
   await shot("tab-today");
 
   for (const t of ["play", "progress", "settings"]) {
@@ -335,23 +353,35 @@ try {
   await ev("window.__speed = 40");
   check(await waitFor("document.querySelector('.result h1')?.textContent === \"Time's up\"", 15000), "a puzzle that runs out of time shows Time's up");
   await ev("window.__speed = 1");
-  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-again'); })()")
-    && !(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: Done | Try again, and not counted as solved");
+  check(!(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: not counted as solved");
+  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Done|Show|Try again", "Time's up buttons: Done | Show | Try again");
   await shot("puzzle-timeup");
+  // Show: the same puzzle, solved, with no clock and no taps.
+  const solvedMasks = await ev("JSON.stringify(window.__openPuzzle.solution)");
+  await click("[data-show]");
+  check(await waitFor("document.querySelector('.hud .h-right')?.textContent === 'Answer'") && !(await ev("!!document.querySelector('.timebar')"))
+    && await ev("document.querySelector('.play').style.pointerEvents") === "none", "Show: the answer screen has no clock and takes no taps");
+  check(await ev("document.querySelector('.play').textContent.includes('16 of 16 joined')") && await ev("JSON.stringify(window.__openPuzzle.solution)") === solvedMasks, "Show: every pipe is joined");
+  await shot("puzzle-show");
   await click("[data-again]");
-  check(await waitFor("!!document.querySelector('.pipesvg')"), "Try again opens the puzzle again");
+  check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
   await click(".quit");
 
-  // Every daily puzzle, every tier.
+  // Every daily puzzle, every tier. Hell is hidden until that puzzle's Hard is solved.
   await click('[data-tab="today"]');
+  check(await ev("document.querySelectorAll('[data-tier=\"hell\"]').length") === 0, "no Hell buttons before any Hard is solved");
+  await shot("today-before");
   for (const kind of ["grid", "light", "logic", "pipes"]) {
-    for (const tier of ["easy", "medium", "hard"]) {
+    for (const tier of ["easy", "medium", "hard", "hell"]) {
+      if (tier === "hell") check(await ev(`!!document.querySelector('[data-daily="${kind}"][data-tier="hell"]')`), `${kind}: Hell appears on Today after Hard`);
       await click(`[data-daily="${kind}"][data-tier="${tier}"]`);
       await solvePuzzle(kind, tier);
+      if (tier === "hard") check(await ev("document.querySelector('.hellnote')?.textContent.includes('Hell is now open')"), `${kind}: solving Hard says Hell is open`);
       await click("[data-close]");
     }
   }
-  check(await ev("document.querySelectorAll('.tier.done').length") === 12, "all 12 daily puzzle buttons show a time");
+  check(await ev("document.querySelectorAll('.tier.done').length") === 16, "all 16 daily puzzle buttons show a time");
+  check(await ev("document.documentElement.scrollWidth") <= 390, "Today fits the phone width with all four tiers showing");
   await shot("today-after");
 
   // A free-play puzzle (new every time, so solved from the puzzle the app has open, with real taps):
@@ -382,8 +412,8 @@ try {
   check(await ev("document.querySelector('.ygrid i.today').classList.contains('l4')"), "today's square is the darkest (workout + puzzles)");
   await shot("progress-grid");
   await click(".ygrid i.today");
-  check(await waitFor("!!document.querySelector('.dayview')") && await ev("document.querySelectorAll('.dayview .sumlist')[1].children.length") === 12
-    && await ev("document.querySelector('.dayview').textContent.includes('Daily workout finished')"), "tapping today opens the day: workout finished, 12 daily puzzles");
+  check(await waitFor("!!document.querySelector('.dayview')") && await ev("document.querySelectorAll('.dayview .sumlist')[1].children.length") === 16
+    && await ev("document.querySelector('.dayview').textContent.includes('Daily workout finished')"), "tapping today opens the day: workout finished, 16 daily puzzles");
   await shot("progress-day");
   await click("[data-close]");
   await click('[data-calv="month"]');
@@ -394,8 +424,8 @@ try {
   await click('[data-calm="-1"]');
   check(await ev("document.querySelector('.monthbar strong').textContent") !== shownMonth, "‹ shows the month before");
   await click('[data-calm="1"]');
-  check(await ev("[...document.querySelectorAll('.ptable')].every((t) => t.tBodies[0].rows.length === 3 && t.tBodies[0].rows[0].cells.length === 3)")
-    && await ev("document.querySelectorAll('.ptable').length") === 4, "Puzzles solved: a 3-row table (Solved, Fastest) for each puzzle");
+  check(await ev("[...document.querySelectorAll('.ptable')].every((t) => t.tBodies[0].rows.length === 4 && t.tBodies[0].rows[0].cells.length === 3)")
+    && await ev("document.querySelectorAll('.ptable').length") === 4, "Puzzles solved: a table (Easy to Hell × Solved, Fastest) for each puzzle");
   await ev("document.querySelector('.ptable').scrollIntoView()");
   await shot("progress-ptable");
 
@@ -410,7 +440,7 @@ try {
   errors.forEach((e) => console.log("   ", JSON.stringify(e.params).slice(0, 300)));
   check(errors.length === 0, "no script errors");
 } catch (e) {
-  check(false, e.stack || e.message);
+  if (e !== PROBE_DONE) check(false, e.stack || e.message);
 } finally {
   try { await Promise.race([cdp?.send("Browser.close"), sleep(2000)]); } catch {}
   await sleep(800);

@@ -5,6 +5,7 @@ const C = require("../docs/core.js");
 const P = require("../docs/puzzles.js");
 
 const SEEDS = 25;
+const seedsFor = (tier) => (tier === "hell" ? 8 : SEEDS);  // Hell boards are slow to check one by one
 const timed = (fn) => {
   const t = performance.now();
   const r = fn();
@@ -14,7 +15,7 @@ const timed = (fn) => {
 for (const tier of P.TIERS) {
   test(`number grid (${tier}): exactly one solution, clues match it, made quickly`, () => {
     let slowest = 0;
-    for (let s = 0; s < SEEDS; s++) {
+    for (let s = 0; s < seedsFor(tier); s++) {
       const [p, ms] = timed(() => P.makeNumberGrid(tier, C.makeRng(`g:${tier}:${s}`)));
       slowest = Math.max(slowest, ms);
       const spec = P.GRID_SPECS[tier];
@@ -28,7 +29,7 @@ for (const tier of P.TIERS) {
   });
 
   test(`light path (${tier}): exactly one mirror setting works, and the start isn't it`, () => {
-    for (let s = 0; s < SEEDS; s++) {
+    for (let s = 0; s < seedsFor(tier); s++) {
       const p = P.makeLightPath(tier, C.makeRng(`l:${tier}:${s}`));
       assert.strictEqual(p.mirrorCells.length, P.LIGHT_SPECS[tier].mirrors);
       assert.strictEqual(P.countLightSolutions(p, 3), 1);
@@ -41,7 +42,7 @@ for (const tier of P.TIERS) {
   });
 
   test(`who has what (${tier}): clues allow exactly one answer, none is redundant`, () => {
-    for (let s = 0; s < SEEDS; s++) {
+    for (let s = 0; s < seedsFor(tier); s++) {
       const p = P.makeWhoHasWhat(tier, C.makeRng(`w:${tier}:${s}`));
       const spec = P.LOGIC_SPECS[tier];
       const all = P.allAssignments(spec.people, spec.facts);
@@ -72,6 +73,17 @@ test("a date's puzzles are the same every time", () => {
   }
 });
 
+test("6x6 grid: boxes are 2 rows x 3 columns", () => {
+  const spec = P.GRID_SPECS.easy;
+  assert.deepStrictEqual([spec.n, spec.br, spec.bc], [6, 2, 3]);
+  const p = P.makeNumberGrid("easy", C.makeRng("box"));
+  for (let b = 0; b < 6; b++) {
+    const r0 = Math.floor(b / 2) * 2, c0 = (b % 2) * 3;
+    const box = [0, 1].flatMap((dr) => [0, 1, 2].map((dc) => p.solution[(r0 + dr) * 6 + c0 + dc]));
+    assert.deepStrictEqual(box.sort(), [1, 2, 3, 4, 5, 6], `box ${b}`);
+  }
+});
+
 test("grid conflicts spot a repeat in a row", () => {
   const spec = P.GRID_SPECS.easy;
   const cells = [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -82,7 +94,7 @@ for (const tier of P.TIERS) {
   test(`pipe link (${tier}): a joined tree, exactly one solution, scrambled start`, () => {
     const spec = P.PIPE_SPECS[tier];
     let slowest = 0;
-    for (let s = 0; s < SEEDS; s++) {
+    for (let s = 0; s < seedsFor(tier); s++) {
       const [p, ms] = timed(() => P.makePipes(tier, C.makeRng(`p:${tier}:${s}`)));
       slowest = Math.max(slowest, ms);
       assert.strictEqual(p.n, spec.n);
@@ -131,4 +143,26 @@ test("light path solver agrees with trying every mirror setting (small boards)",
     p.stars = p.stars.slice(0, 1 + (s % 3));  // fewer stars, so many boards have several answers
     assert.strictEqual(P.countLightSolutions(p, 5), Math.min(brute(p, 5), 5), `seed ${s}`);
   }
+});
+
+test("who has what: one sentence per person, every clue shown once", () => {
+  let merged = 0;
+  for (const tier of P.TIERS) {
+    for (let s = 0; s < 6; s++) {
+      const p = P.makeWhoHasWhat(tier, C.makeRng(`m:${tier}:${s}`));
+      const groups = P.clueGroups(p);
+      assert.deepStrictEqual(groups.flatMap((g) => g.ks).sort((a, b) => a - b), p.clues.map((_, k) => k));
+      const people = groups.filter((g) => ["pos", "neg"].includes(p.clues[g.ks[0]].type)).map((g) => p.clues[g.ks[0]].p);
+      assert.strictEqual(new Set(people).size, people.length, "a person appears in one sentence only");
+      for (const g of groups) {
+        assert.match(g.text, /^[A-Z][^.]+\.$/);
+        if (g.ks.length > 1) {
+          merged++;
+          assert.ok(g.text.startsWith(p.names[p.clues[g.ks[0]].p] + " ") && g.text.includes(" and "), g.text);
+          assert.ok(g.ks.every((k) => p.clues[k].p === p.clues[g.ks[0]].p));
+        }
+      }
+    }
+  }
+  assert.ok(merged > 5, `merged sentences seen: ${merged}`);
 });

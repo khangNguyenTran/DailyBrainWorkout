@@ -40,16 +40,16 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 - **Each question**: every question has its own countdown and the game ends after a set number (Quick count 12 × 8 s, Colour clash 20 × 4 s, Maths sprint 15 × 10 s, What comes next 10 × 12 s, Number target 5 × 45 s, Memory grid 3 s + 1.2 s per square for each answer). Running out of time counts as a miss and shows the answer.
 - Back memory moves at its own pace; its bar shows the whole run or each letter.
 
-| Puzzle | Easy | Medium | Hard |
-|---|---|---|---|
-| Number grid: each row, column and bold box has each number once | 9×9 (3×3 boxes) | 16×16 (4×4 boxes) | 25×25 (5×5 boxes; the board scrolls) |
-| Light path: flip mirrors so the beam lights every star and reaches the exit | 8×8, 10 mirrors | 10×10, 16 mirrors | 15×15, 28 mirrors (fits the screen width) |
-| Who has what: work out who has which item from the clues | 3 people × 2 facts | 4 × 2 | 4 × 3 |
-| Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges |
+| Puzzle | Easy | Medium | Hard | Hell (opens after a Hard is solved) |
+|---|---|---|---|---|
+| Number grid: each row, column and bold box has each number once | 6×6 (boxes of 2 rows × 3 columns) | 9×9 | 16×16 (the board scrolls) | 25×25 (the board scrolls) |
+| Light path: flip mirrors so the beam lights every star and reaches the exit (arrows ride the beam to show its direction) | 8×8, 10 mirrors | 10×10, 16 mirrors | 15×15, 28 mirrors | 15×15, 32 mirrors, 7 stars |
+| Who has what: work out who has which item from the clues (clues about one person are one sentence) | 3 people × 2 facts | 4 × 2 | 4 × 3 | 4 × 4 |
+| Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges | 9×9, wrapping |
 
-Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 10 / 30 / 60 min, Light path 3 / 6 / 12 min, Who has what 3 / 6 / 10 min, Pipe link 2 / 5 / 10 min. When it runs out, the result shows Time's up with Done | Try again, and the puzzle doesn't count as solved.
+Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Done | Show | Try again (Show displays the solved puzzle), and the puzzle doesn't count as solved.
 
-Every puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Medium and Hard are long because of their size.
+Every puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Hard and Hell are long because of their size.
 
 ### Progress
 - Streak, best streak and number of workouts.
@@ -92,7 +92,7 @@ Every random choice comes from a generator seeded with the date (and the game or
   - every puzzle tier: exactly one answer, no wasted clues, fast enough for a phone.
 - `node tools/drive.mjs [screenshot folder]` runs the app in headless Edge at iPhone size and checks:
   - all 7 games reach their result screens (with the page clock sped up);
-  - all 12 puzzle tiers can be solved with real taps;
+  - all 16 puzzle tiers can be solved with real taps, Hell opens only after Hard, and every screen fits the phone width;
   - both timer styles, questions running out of time, and a puzzle running out of time;
   - the streak, saved data surviving a reload, offline mode, and no script errors.
 

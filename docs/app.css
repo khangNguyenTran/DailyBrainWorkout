@@ -103,7 +103,10 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .glevel { margin-left: auto; color: var(--muted); font-size: 15px; white-space: nowrap; text-align: right; }
 .check { color: var(--good); font-weight: 700; font-size: 20px; }
 
-.puz { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+/* Name on the first line, the difficulty buttons (3, or 4 with Hell) sharing the full width below. */
+.puz { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.puz .tiers { flex: 1 1 100%; }
+.puz .tier { flex: 1; min-width: 0; }
 .puz .gname { font-weight: 560; }
 .puz:last-child { border-bottom: 0; }
 .puz .gname { flex: 1; }
@@ -403,3 +406,17 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 @media (prefers-color-scheme: dark) {
   .mc.l4 span, .mc.l4 em { color: #0e1a2a; }
 }
+
+/* Hell tier: opens after a puzzle's Hard is solved */
+:root { --hell: #c2410c; }
+@media (prefers-color-scheme: dark) { :root { --hell: #fb923c; } }
+.tier.hell:not(.done) { color: var(--hell); border-color: var(--hell); }
+.btn.hell { background: transparent; color: var(--hell); border: 1.5px solid var(--hell); }
+.hellnote { color: var(--hell); font-weight: 650; }
+
+/* Showing the answer after time ran out: the puzzle's own buttons are hidden. */
+.showing .play .row-btns, .showing .play .picker, .showing .play > p.muted { display: none; }
+
+/* Light path: arrows riding the beam show which way the light goes */
+.lightsvg .barrow { fill: var(--gold); stroke: var(--card); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .lightsvg .beamarrows { display: none; } }

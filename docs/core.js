@@ -113,7 +113,9 @@
   // --- saved data --------------------------------------------------------------
   // state = { version, levels: {game: n}, results: [{date, game, level, score, accuracy, mode}],
   //           workouts: {date: true}, puzzles: {"date|kind|tier": seconds}, best: {game: score} }
-  const SCHEMA = 1;
+  // 2: Number grid tiers moved up one (a 6x6 Easy was added; 9x9 is now Medium, 25x25 Hell).
+  const SCHEMA = 2;
+  const GRID_TIER_UP = { easy: "medium", medium: "hard", hard: "hell" };
   function emptyState() {
     return { schema: SCHEMA, levels: {}, results: [], workouts: {}, puzzles: {}, best: {} };
   }
@@ -123,6 +125,16 @@
     if (!raw || typeof raw !== "object") return s;
     for (const k of ["levels", "workouts", "puzzles", "best"]) {
       if (raw[k] && typeof raw[k] === "object" && !Array.isArray(raw[k])) s[k] = { ...raw[k] };
+    }
+    // Older data: Number grid times were saved under the tier below today's name.
+    if (!(raw.schema >= 2)) {
+      const moved = {};
+      for (const [k, v] of Object.entries(s.puzzles)) {
+        const p = k.split("|");
+        if (p[1] === "grid" && GRID_TIER_UP[p[2]]) p[2] = GRID_TIER_UP[p[2]];
+        moved[p.join("|")] = v;
+      }
+      s.puzzles = moved;
     }
     if (Array.isArray(raw.results)) s.results = raw.results.filter((r) => r && typeof r.game === "string");
     return s;
@@ -188,6 +200,9 @@
     return out;
   }
 
+  // Hell opens for a puzzle once its Hard has been solved (any day, daily or free play).
+  const unlockedTiers = (state, kind, tiers) => tiers.filter((t) => t !== "hell" || (state.puzzles[`solved|${kind}|hard`] || 0) > 0);
+
   // What was done on one day: games played (any mode), daily puzzles solved, workout finished.
   function dayActivity(state, date) {
     const games = state.results.filter((r) => r.date === date);
@@ -205,7 +220,7 @@
   }
 
   const api = {
-    hash, makeRng, dateKey, addDays, weekday, gridColumns, daysInMonth, addMonths, dayActivity, dayLevel,
+    hash, makeRng, dateKey, addDays, weekday, gridColumns, daysInMonth, addMonths, dayActivity, dayLevel, unlockedTiers,
     MIN_LEVEL, MAX_LEVEL, UP_AT, DOWN_BELOW, nextLevel,
     WORKOUT_ORDER, WORKOUT_SIZE, dailyGames,
     streak, bestStreak,

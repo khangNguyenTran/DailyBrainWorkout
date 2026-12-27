@@ -1,17 +1,19 @@
-// The three logic puzzles: Number grid, Light path and Who has what.
+// The logic puzzles: Number grid, Light path, Who has what and Pipe link.
 // Each maker uses a solver to make sure the puzzle has exactly one answer. No DOM.
 (function (root) {
-  const TIERS = ["easy", "medium", "hard"];
+  // "hell" opens for a puzzle once its Hard has been solved (see Core.unlockedTiers).
+  const TIERS = ["easy", "medium", "hard", "hell"];
 
   // ==========================================================================
   // Number grid: every row, column and box holds 1..n once.
   // ==========================================================================
-  // Classic box grids: n = b x b, boxes of b x b. Easy 9x9 (9 boxes), Medium 16x16 (16 boxes),
-  // Hard 25x25 (25 boxes). keep = how many numbers stay as clues.
+  // Box grids, boxes of br rows x bc columns: Easy 6x6 (2x3 boxes), Medium 9x9, Hard 16x16,
+  // Hell 25x25. keep = how many numbers stay as clues.
   const GRID_SPECS = {
-    easy: { n: 9, br: 3, bc: 3, keep: 34 },
-    medium: { n: 16, br: 4, bc: 4, keep: 120 },
-    hard: { n: 25, br: 5, bc: 5, keep: 340 },
+    easy: { n: 6, br: 2, bc: 3, keep: 10 },
+    medium: { n: 9, br: 3, bc: 3, keep: 34 },
+    hard: { n: 16, br: 4, bc: 4, keep: 120 },
+    hell: { n: 25, br: 5, bc: 5, keep: 340 },
   };
 
   function peersOf(n, br, bc) {
@@ -149,14 +151,15 @@
 
   // A full grid from the standard pattern, then shuffled (bands, rows in a band, stacks,
   // columns in a stack, and the numbers themselves), so every grid looks different.
+  // Boxes are br rows x bc columns (2 x 3 on the 6x6 grid, square on the others).
   function fullGrid(spec, rng) {
-    const { n, br } = spec;
-    const b = br;
-    const order = () => rng.shuffle([...Array(b).keys()]).flatMap((band) => rng.shuffle([...Array(b).keys()]).map((k) => band * b + k));
-    const rows = order(), cols = order();
+    const { n, br, bc } = spec;
+    // `groups` groups of `size` lines each, groups shuffled and lines shuffled inside a group.
+    const order = (groups, size) => rng.shuffle([...Array(groups).keys()]).flatMap((g) => rng.shuffle([...Array(size).keys()]).map((k) => g * size + k));
+    const rows = order(n / br, br), cols = order(n / bc, bc);
     const nums = rng.shuffle([...Array(n).keys()].map((k) => k + 1));
     const out = [];
-    for (const r of rows) for (const c of cols) out.push(nums[(b * (r % b) + Math.floor(r / b) + c) % n]);
+    for (const r of rows) for (const c of cols) out.push(nums[(bc * (r % br) + Math.floor(r / br) + c) % n]);
     return out;
   }
 
@@ -197,6 +200,7 @@
     easy: { n: 8, mirrors: 10, stars: 3, budget: 200000 },
     medium: { n: 10, mirrors: 16, stars: 4, budget: 300000 },
     hard: { n: 15, mirrors: 28, stars: 5, budget: 400000 },
+    hell: { n: 15, mirrors: 32, stars: 7, budget: 600000 },
   };
   // Directions: 0 = right, 1 = down, 2 = left, 3 = up.
   const DR = [0, 1, 0, -1], DC = [1, 0, -1, 0];
@@ -342,6 +346,7 @@
     easy: { people: 3, facts: 2 },
     medium: { people: 4, facts: 2 },
     hard: { people: 4, facts: 3 },
+    hell: { people: 4, facts: 4 },
   };
   const NAMES = ["Anna", "Ben", "Chloe", "Dan", "Ella", "Finn", "Grace", "Hugo", "Ivy", "Jack", "Lily", "Max"];
   // Each category says how to phrase "has", "doesn't have" and "the person with" for an item.
@@ -457,6 +462,27 @@
     return "";
   }
 
+  // Clues as shown: all "Grace has / doesn't have ..." clues about one person become one
+  // sentence ("Grace doesn't drink tea, has the cat and doesn't like red."), placed where that
+  // person's first clue was. Returns [{ ks: clue indexes, text }].
+  function clueGroups(puzzle) {
+    const groups = [], byPerson = new Map();
+    puzzle.clues.forEach((c, k) => {
+      if (c.type !== "pos" && c.type !== "neg") return groups.push([k]);
+      if (byPerson.has(c.p)) return byPerson.get(c.p).push(k);
+      const g = [k];
+      byPerson.set(c.p, g);
+      groups.push(g);
+    });
+    const say = (c) => CATEGORIES.find((cat) => cat.key === puzzle.cats[c.f].key).say(puzzle.cats[c.f].items[c.x])[c.type];
+    const list = (parts) => (parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
+    return groups.map((ks) => {
+      const cs = ks.map((k) => puzzle.clues[k]);
+      const text = cs.length === 1 ? clueText(cs[0], puzzle) : `${puzzle.names[cs[0].p]} ${list(cs.map(say))}.`;
+      return { ks, text };
+    });
+  }
+
   // ==========================================================================
   // Pipe link: turn the tiles so every pipe joins one network from the water
   // source, with no open ends. Each tile's pipes are a mask: 1 up, 2 right, 4 down, 8 left.
@@ -465,6 +491,7 @@
     easy: { n: 4, wrap: false },
     medium: { n: 6, wrap: false },
     hard: { n: 7, wrap: true },  // pipes can run off one edge and come back on the other
+    hell: { n: 9, wrap: true },
   };
   const UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8;
   const PIPE_DIRS = [[UP, -1, 0, DOWN], [RIGHT, 0, 1, LEFT], [DOWN, 1, 0, UP], [LEFT, 0, -1, RIGHT]];
@@ -594,17 +621,17 @@
   // ==========================================================================
   // Countdown for each puzzle, in seconds, by difficulty.
   const TIME_LIMITS = {
-    grid: { easy: 600, medium: 1800, hard: 3600 },
-    light: { easy: 180, medium: 360, hard: 720 },
-    logic: { easy: 180, medium: 360, hard: 600 },
-    pipes: { easy: 120, medium: 300, hard: 600 },
+    grid: { easy: 300, medium: 600, hard: 1800, hell: 3600 },
+    light: { easy: 180, medium: 360, hard: 720, hell: 900 },
+    logic: { easy: 180, medium: 360, hard: 600, hell: 900 },
+    pipes: { easy: 120, medium: 300, hard: 600, hell: 900 },
   };
 
   const KINDS = {
-    grid: { name: "Number grid", icon: "#", make: makeNumberGrid, how: "Fill the grid so every row, every column and every bold box has each number exactly once. Easy is 9×9 (numbers 1–9), Medium 16×16 (1–16) and Hard 25×25 (1–25)." },
+    grid: { name: "Number grid", icon: "#", make: makeNumberGrid, how: "Fill the grid so every row, every column and every bold box has each number exactly once. Easy is 6×6 (numbers 1–6, boxes of 2 rows × 3 columns), Medium 9×9, Hard 16×16 and Hell 25×25." },
     light: { name: "Light path", icon: "✦", make: makeLightPath, how: "Tap a mirror to flip it. Guide the beam from the arrow past every star and out through the exit." },
     logic: { name: "Who has what", icon: "?", make: makeWhoHasWhat, how: "Read the clues and work out what each person has. Everyone has a different one of each." },
-    pipes: { name: "Pipe link", icon: "╋", make: makePipes, how: "Tap a tile to turn it. Join every pipe into one network from the water source in the middle, with no open ends. Hold a tile (or use Lock) to lock it. On Hard, pipes can run off one edge and come back on the other." },
+    pipes: { name: "Pipe link", icon: "╋", make: makePipes, how: "Tap a tile to turn it. Join every pipe into one network from the water source in the middle, with no open ends. Hold a tile (or use Lock) to lock it. On Hard and Hell, pipes can run off one edge and come back on the other." },
   };
 
   function makePuzzle(kind, tier, rng) {
@@ -615,7 +642,7 @@
     TIERS, KINDS, TIME_LIMITS, makePuzzle,
     GRID_SPECS, peersOf, countGridSolutions, solvesWithSingles, makeNumberGrid, gridConflicts,
     LIGHT_SPECS, traceBeam, lightSolved, solveLight, countLightSolutions, makeLightPath,
-    LOGIC_SPECS, CATEGORIES, permutations, allAssignments, clueHolds, countMatching, makeWhoHasWhat, clueText,
+    LOGIC_SPECS, CATEGORIES, permutations, allAssignments, clueHolds, countMatching, makeWhoHasWhat, clueText, clueGroups,
     PIPE_SPECS, turn, armCount, pipeNeighbour, pipeFlow, pipesSolved, countPipeSolutions, makePipes,
   };
   if (typeof module !== "undefined") module.exports = api;

@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -47,7 +47,9 @@ const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);
 const doneToday = (game) => S.results.some((r) => r.date === today() && r.game === game && r.mode === "daily");
 const puzzleKey = (date, kind, tier) => `${date}|${kind}|${tier}`;
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-const TIER_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" };
+const TIER_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard", hell: "Hell" };
+// Hell appears for a puzzle once its Hard has been solved.
+const tiersOf = (kind) => Core.unlockedTiers(S, kind, Puzzles.TIERS);
 
 // --- tabs --------------------------------------------------------------------------
 let tab = "today";
@@ -105,9 +107,9 @@ function todayView() {
       <p class="muted small" style="margin-top:-6px">New every day. Pick a difficulty.</p>
       ${Object.entries(Puzzles.KINDS).map(([kind, k]) => `
         <div class="puz"><span class="gicon">${k.icon}</span><span class="gname">${k.name}</span>
-          <span class="tiers">${Puzzles.TIERS.map((t) => {
+          <span class="tiers">${tiersOf(kind).map((t) => {
             const secs = S.puzzles[puzzleKey(today(), kind, t)];
-            return `<button class="tier ${secs != null ? "done" : ""}" data-daily="${kind}" data-tier="${t}">${secs != null ? fmtTime(secs) : TIER_LABEL[t]}</button>`;
+            return `<button class="tier ${t}${secs != null ? " done" : ""}" data-daily="${kind}" data-tier="${t}">${secs != null ? fmtTime(secs) : TIER_LABEL[t]}</button>`;
           }).join("")}</span>
         </div>`).join("")}
     </section>`;
@@ -357,7 +359,8 @@ function choosePuzzleTier(kind) {
       <div class="gicon">${k.icon}</div>
       <h1>${k.name}</h1>
       <p>${k.how}</p>
-      ${Puzzles.TIERS.map((t) => `<button class="btn ${t === "easy" ? "" : "ghost"}" style="margin-top:10px" data-t="${t}">${TIER_LABEL[t]}</button>`).join("")}
+      ${tiersOf(kind).map((t) => `<button class="btn ${t === "easy" ? "" : t === "hell" ? "hell" : "ghost"}" style="margin-top:10px" data-t="${t}">${TIER_LABEL[t]}</button>`).join("")}
+      ${tiersOf(kind).includes("hell") ? "" : '<p class="muted small" style="margin-top:14px">Solve a Hard one to open Hell.</p>'}
     </div>`;
   body.onclick = (e) => {
     const t = e.target.closest("[data-t]");
@@ -397,17 +400,20 @@ function startPuzzle(body, kind, tier, daily) {
               <p class="muted small">${daily ? "Try again: it's the same puzzle all day." : "Try again with a new puzzle."}</p>
               <div class="row-btns">
                 <button class="btn ghost" data-close>Done</button>
+                <button class="btn ghost" data-show>Show</button>
                 <button class="btn" data-again>Try again</button>
               </div>
             </div>`;
           body.querySelector("[data-close]").onclick = closeStage;
           body.querySelector("[data-again]").onclick = () => startPuzzle(body, kind, tier, daily);
+          body.querySelector("[data-show]").onclick = () => showAnswer(body, kind, tier, daily, puzzle);
           return;
         }
         const key = puzzleKey(daily ? today() : "free", kind, tier);
         const prev = S.puzzles[key];
         if (daily) S.puzzles[key] = prev == null ? seconds : Math.min(prev, seconds);
         const solvedKey = `solved|${kind}|${tier}`;
+        const hellOpens = tier === "hard" && !S.puzzles[solvedKey];
         S.puzzles[solvedKey] = (S.puzzles[solvedKey] || 0) + 1;
         const bestKey = `best|${kind}|${tier}`;
         const best = S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey];
@@ -418,6 +424,7 @@ function startPuzzle(body, kind, tier, daily) {
             <h1>Solved!</h1>
             <div class="score">${fmtTime(seconds)}</div>
             ${best ? "<p><b>Your fastest yet!</b></p>" : ""}
+            ${hellOpens ? `<p class="hellnote">🔥 Hell is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
             <div class="row-btns">
               <button class="btn ${daily ? "" : "ghost"}" data-close>Done</button>
@@ -430,6 +437,21 @@ function startPuzzle(body, kind, tier, daily) {
       },
     });
   }, 30);
+}
+
+// After time runs out: the same puzzle screen with the answer filled in, and no taps.
+function showAnswer(body, kind, tier, daily, puzzle) {
+  setTitle(`${Puzzles.KINDS[kind].name} · ${TIER_LABEL[tier]} · answer`);
+  const solved = kind === "grid" ? { ...puzzle, cells: puzzle.solution.slice() }
+    : kind === "light" || kind === "pipes" ? { ...puzzle, start: puzzle.solution.slice() } : puzzle;
+  stopCurrent = Play.puzzles[kind](body, { puzzle: solved, show: true, done: () => {} });
+  body.insertAdjacentHTML("beforeend", `
+    <div class="row-btns">
+      <button class="btn ghost" data-close>Done</button>
+      <button class="btn" data-again>Try again</button>
+    </div>`);
+  body.querySelector("[data-close]").onclick = closeStage;
+  body.querySelector("[data-again]").onclick = () => { if (stopCurrent) stopCurrent(); startPuzzle(body, kind, tier, daily); };
 }
 
 // --- Progress ---------------------------------------------------------------------------------
@@ -543,7 +565,7 @@ function progressView() {
         <table class="ptable">
           <caption>${k.name}</caption>
           <thead><tr><th></th><th>Solved</th><th>Fastest</th></tr></thead>
-          <tbody>${Puzzles.TIERS.map((t) => `<tr><th>${TIER_LABEL[t]}</th><td>${solved(kind, t)}</td><td>${bestT(kind, t) != null ? fmtTime(bestT(kind, t)) : "–"}</td></tr>`).join("")}</tbody>
+          <tbody>${tiersOf(kind).map((t) => `<tr><th>${TIER_LABEL[t]}</th><td>${solved(kind, t)}</td><td>${bestT(kind, t) != null ? fmtTime(bestT(kind, t)) : "–"}</td></tr>`).join("")}</tbody>
         </table>`).join("")}
     </section>`;
 }
