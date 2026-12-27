@@ -57,7 +57,7 @@ Every puzzle has **exactly one answer**. A solver checks this when the puzzle is
 - A level chart for each game, and a Solved / Fastest table (Easy, Medium, Hard) for each puzzle.
 
 ## Install on the iPhone
-The app has to be served over HTTPS (for example GitHub Pages, like KhangJournal):
+The app is on GitHub Pages: **https://khangnguyentran.github.io/DailyBrainWorkout/** (code: https://github.com/khangNguyenTran/DailyBrainWorkout, Pages serves `main` / `docs`).
 1. Open the address in **Safari**.
 2. Tap **Share** → **Add to Home Screen**.
 3. Open it from the home screen once while online. After that it works offline.
@@ -97,6 +97,8 @@ Every random choice comes from a generator seeded with the date (and the game or
   - the streak, saved data surviving a reload, offline mode, and no script errors.
 
 ## New version
+After a change: bump `VERSION` in `docs/app.js` and `CACHE` in `docs/sw.js`, then commit and `git push`. Pages updates in a minute or two; the phone picks it up the next time the app is opened online.
+
 1. Change `VERSION` in `docs/app.js` and `CACHE` in `docs/sw.js`.
 2. Add an entry at the top of `CHANGELOG.md`.
 3. Run the tests.

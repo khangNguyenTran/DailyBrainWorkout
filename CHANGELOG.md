@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.6.0 - 2026-12-26
+- Published to GitHub (khangNguyenTran/DailyBrainWorkout) on 2026-12-27; README has the Pages address.
 - **Activity calendar on Progress, in the KhangJournal style.** A Grid | Month switch (remembered on this phone):
   - Grid: a GitHub-style year of squares (53 weeks, Monday first), opening on the newest weeks; swipe right for older ones.
   - Month: a calendar with ‹ › to change month; days with the full workout show a ✓.
