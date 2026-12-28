@@ -34,7 +34,7 @@ Inside a timed game it also gets harder as you go: one level up every few right 
 - A level below yours is **practice**: it's saved, but it doesn't change your level, best score or chart.
 - A higher level you reached before counts as normal.
 - The daily workout always uses your own level.
-- After a level-up in Play, **Next level** starts the new level straight away.
+- After a game in Play: **Play again | Done**. When the next level is open (after a level-up, or after practice below your best), Done becomes **Next level**, which starts it straight away.
 
 ### Timer
 Pick the style on any game's start screen or in Settings (remembered on this phone):

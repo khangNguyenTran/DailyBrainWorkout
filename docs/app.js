@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.1";
+const VERSION = "0.8.2";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -292,9 +292,9 @@ function showResult(body, game, res, { before, after: lvl }, mode, after, played
       <span class="lvl ${!practice && lvl > before ? "up" : !practice && lvl < before ? "down" : ""}">${lvlLine}</span>
       <p class="muted small">${random ? "At the top level, the daily workout plays a random level each day. It doesn't change your level, best score or chart."
         : practice ? "Practice games don't change your level, best score or chart." : "85% or more moves you up a level; under 60% moves you down."}</p>
-      <div class="row-btns">${typeof after.buttons === "function" ? after.buttons({ before, after: lvl }, mode) : after.buttons}</div>
+      <div class="row-btns">${typeof after.buttons === "function" ? after.buttons({ before, after: lvl }, mode, played) : after.buttons}</div>
     </div>`;
-  after.wire(body, { before, after: lvl });
+  after.wire(body, { before, after: lvl }, played);
 }
 
 // --- daily workout ------------------------------------------------------------------------
@@ -347,18 +347,20 @@ function workoutSummary(body, games) {
 function openGame(game, mode) {
   const body = openStage(Games.INFO[game].name);
   const pick = { level: Core.levelOf(S, game) };
-  // After a level-up the main button is "Next level", which starts it straight away.
-  const leveledUp = ({ before, after }, m) => m !== "practice" && after > before;
+  // Play again | Done, with Done (on the right) turned into "Next level" when the level above
+  // the one just played is open: after a level-up, or after practice below your best.
+  const nextOf = (played) => (played < Core.MAX_LEVEL && played + 1 <= Core.topLevel(S, game) ? played + 1 : null);
   const again = (autostart = false) => runGame(body, game, mode, {
-    buttons: (change, m) => leveledUp(change, m)
-      ? `<button class="btn ghost" data-close>Done</button><button class="btn" data-nextlvl>Next level (${change.after})</button>`
-      : '<button class="btn ghost" data-close>Done</button><button class="btn" data-again>Play again</button>',
-    wire: (b, change) => {
-      b.querySelector("[data-close]").onclick = closeStage;
-      const ag = b.querySelector("[data-again]");
-      if (ag) ag.onclick = () => again();
+    buttons: (change, m, played) => {
+      const next = nextOf(played);
+      return `<button class="btn ghost" data-again>Play again</button>${next
+        ? `<button class="btn" data-nextlvl>Next level (${next})</button>` : '<button class="btn" data-close>Done</button>'}`;
+    },
+    wire: (b, change, played) => {
+      b.querySelector("[data-close]")?.addEventListener("click", closeStage);
+      b.querySelector("[data-again]").onclick = () => again();
       const nx = b.querySelector("[data-nextlvl]");
-      if (nx) nx.onclick = () => { pick.level = change.after; again(true); };
+      if (nx) nx.onclick = () => { pick.level = nextOf(played); again(true); };
     },
   }, pick, autostart);
   again();

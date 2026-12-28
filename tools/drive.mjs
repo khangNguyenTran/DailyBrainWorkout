@@ -304,8 +304,8 @@ try {
   await shot("workout-done");
   await click("[data-close]");
 
-  // Next level: in Play, a real level-up (13 maths answers typed correctly) offers "Next level",
-  // on the right, and it starts the new level straight away.
+  // Next level: in Play, a real level-up (13 maths answers typed correctly) turns Done (on the
+  // right) into "Next level", and it starts the new level straight away.
   await click('[data-tab="play"]');
   await click('[data-free="maths"]');
   await waitFor("!!document.querySelector('[data-go]')");
@@ -320,8 +320,8 @@ try {
   await ev("window.__speed = 40");
   await waitFor("!!document.querySelector('.result')", 30000);
   await ev("window.__speed = 1");
-  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-nextlvl'); })()"),
-    "level-up result: Done on the left, Next level on the right");
+  check(await ev(`(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-again') && b[1].hasAttribute('data-nextlvl') && b[1].textContent === 'Next level (${mathsLevel + 1})'; })()`),
+    "level-up result: Play again | Next level, in place of Done on the right");
   await shot("next-level");
   await click("[data-nextlvl]");
   check(await waitFor(`document.querySelector('.hud .h-right')?.textContent === 'Level ${mathsLevel + 1}'`), "Next level starts the new level straight away");
@@ -333,7 +333,7 @@ try {
     await click(`[data-free="${g}"]`);
     await waitFor("!!document.querySelector('[data-go]')");
     await playGame(g);
-    await click("[data-close]");
+    await click(".quit");
   }
 
   // Play: pick a lower level -> practice, own level unchanged.
@@ -354,6 +354,7 @@ try {
   await ev("window.__speed = 1");
   check(await ev("S.levels.clash") === 4 && await ev("S.results.at(-1).mode") === "practice", "practice kept level 4 and was saved as practice");
   check(await ev("document.querySelector('.lvl').textContent.includes('your level stays 4')"), "result says the level stays");
+  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Play again|Next level (3)", "practice at level 2: Play again | Next level (3)");
   await click("[data-again]");
   check(await waitFor("document.querySelector('.lv-now')?.textContent === 'Level 2'"), "Play again keeps the picked level");
   await click(".quit");
