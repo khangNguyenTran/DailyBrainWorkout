@@ -158,3 +158,16 @@ test("Hell opens only after that puzzle's Hard is solved", () => {
   assert.deepStrictEqual(C.unlockedTiers(s, "light", T), T);
   assert.deepStrictEqual(C.unlockedTiers(s, "pipes", T), ["easy", "medium", "hard"]);
 });
+
+test("hints: 9 a day for every puzzle together, back the next day, kept by a backup merge", () => {
+  const s = C.emptyState();
+  assert.strictEqual(C.hintsLeft(s, "2026-12-28"), 9);
+  for (let k = 0; k < 9; k++) C.useHint(s, "2026-12-28");
+  assert.strictEqual(C.hintsLeft(s, "2026-12-28"), 0);
+  C.useHint(s, "2026-12-28");
+  assert.strictEqual(C.hintsLeft(s, "2026-12-28"), 0, "never below 0");
+  assert.strictEqual(C.hintsLeft(s, "2026-12-29"), 9);
+  const t = C.emptyState();
+  C.useHint(t, "2026-12-28");
+  assert.strictEqual(C.hintsLeft(C.merge(t, s), "2026-12-28"), 0, "the higher count wins");
+});

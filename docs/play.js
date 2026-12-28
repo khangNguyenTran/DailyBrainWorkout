@@ -549,25 +549,28 @@
   // Puzzles: a countdown set by the difficulty (opts.limit seconds). Solving reports the
   // seconds taken; running out of time reports {timeUp: true}.
   // =====================================================================================
-  // The Hint button under a puzzle: 3 hints. give() puts one right piece in place and locks it,
-  // or returns false when there's nothing left to give. off() disables it once the puzzle ends.
-  const HINTS = 3;
+  // The Hint button under a puzzle. opts.hints = {left(), take()}: the day's hints, shared by
+  // every puzzle. give() puts one right piece in place (and locks it), or returns false when
+  // there's nothing left to give. off() disables it once the puzzle ends.
   function hintButton(el, opts, give) {
     if (opts.show) return { used: () => 0, off() {} };
-    let left = HINTS, ended = false;
+    const pool = opts.hints;
+    let used = 0, ended = false;
     el.insertAdjacentHTML("beforeend", '<div class="hintbar"><button class="btn ghost" data-hint></button></div>');
     const btn = el.querySelector("[data-hint]");
     const show = () => {
-      btn.textContent = left ? `💡 Hint (${left} left)` : "No hints left";
+      const left = pool.left();
+      btn.textContent = left ? `💡 Hint (${left} left today)` : "No hints left today";
       btn.disabled = !left || ended;
     };
     btn.onclick = () => {
-      if (!left || ended || give() === false) return;
-      left--;
+      if (!pool.left() || ended || give() === false) return;
+      pool.take();
+      used++;
       show();
     };
     show();
-    return { used: () => HINTS - left, off() { ended = true; show(); } };
+    return { used: () => used, off() { ended = true; show(); } };
   }
 
   // opts.show = {state, label}: a finished board shown after time ran out (the answer, or the
@@ -1003,10 +1006,178 @@
     return () => clock.clear();
   }
 
+  // --- Car escape ---------------------------------------------------------------------------
+  // Drag a brick along its own row or column; it stops at the next brick or the edge and
+  // snaps to a cell when let go. Once the red brick reaches the exit it drives out. Grey
+  // blocks never move. opts.moveLimit = the most moves allowed (Undo counts as one), or null.
+  function carEscape(el, opts) {
+    const { puzzle, done } = opts;
+    const clock = makeClock();
+    const { n, cars, exitRow, blocks = [] } = puzzle;
+    const limit = opts.show ? null : opts.moveLimit;
+    const show = opts.show;
+    const playback = show && Array.isArray(show.state);  // the answer: the fewest moves, played in turn
+    let pos = show && !playback ? show.state.pos.slice() : puzzle.start.slice();
+    const history = [];
+    let moves = 0, over = false, hinted = -1;
+    el.innerHTML = frame(true);
+    const play = el.querySelector(".play");
+    const elapsed = stopwatch(clock, el, opts, () => ({ pos: pos.slice() }));
+    const S = 60, W = n * S, PAD = 6;
+    const fewest = puzzle.solution.length;
+
+    play.innerHTML = `
+      <svg class="carsvg" viewBox="-8 -8 ${W + 40} ${W + 16}">
+        <rect class="clot" x="-6" y="-6" width="${W + 12}" height="${W + 12}" rx="12"/>
+        ${Array.from({ length: n * n }, (_, i) => `<rect class="ccell" x="${(i % n) * S + 3}" y="${Math.floor(i / n) * S + 3}" width="${S - 6}" height="${S - 6}" rx="6"/>`).join("")}
+        <rect class="cexit" x="${W}" y="${exitRow * S + 4}" width="12" height="${S - 8}"/>
+        <path class="cexitarrow" d="M ${W + 16} ${exitRow * S + 20} l 10 10 l -10 10"/>
+        ${blocks.map((x) => `<g class="cblock"><rect x="${(x % n) * S + 3}" y="${Math.floor(x / n) * S + 3}" width="${S - 6}" height="${S - 6}" rx="6"/>
+          <path d="M ${(x % n) * S + 16} ${Math.floor(x / n) * S + 16} l 28 28 M ${(x % n) * S + 44} ${Math.floor(x / n) * S + 16} l -28 28"/></g>`).join("")}
+        <g class="cars">${cars.map((car, i) => `<g class="car${i === 0 ? " red" : ` c${i % 6}`}" data-k="${i}">
+          <rect x="${PAD / 2}" y="${PAD / 2}" width="${(car.h ? car.len : 1) * S - PAD}" height="${(car.h ? 1 : car.len) * S - PAD}" rx="10"/>
+          ${i === 0 ? `<path class="carrow" d="M ${S * 2 - 26} ${S / 2 - 9} l 9 9 l -9 9"/>` : ""}</g>`).join("")}</g>
+      </svg>
+      <p class="muted small carinfo" style="text-align:center;margin:0 0 10px"></p>
+      ${show ? "" : `<div class="row-btns">
+        <button class="btn ghost" data-act="undo" disabled>⌫ Undo</button>
+        ${limit ? "" : '<button class="btn ghost" data-act="reset" disabled>Reset</button>'}
+      </div>`}`;
+    const svg = play.querySelector("svg");
+    const g = [...svg.querySelectorAll(".car")];
+    const place = (i, at, slide = true) => {
+      const car = cars[i];
+      g[i].style.transition = slide ? "" : "none";
+      g[i].style.transform = car.h ? `translate(${at * S}px, ${car.r * S}px)` : `translate(${car.c * S}px, ${at * S}px)`;
+    };
+    const info = play.querySelector(".carinfo");
+    const draw = () => {
+      cars.forEach((_, i) => { place(i, pos[i]); g[i].classList.toggle("hinted", i === hinted); });
+      const hud = el.querySelector(".h-left");
+      hud.textContent = limit ? `Moves left: ${limit - moves}` : `Moves: ${moves}`;
+      hud.classList.toggle("low", !!limit && limit - moves <= 3);
+      info.textContent = `Fewest moves: ${fewest}${limit ? ` · limit ${limit}` : ""}`;
+      const u = play.querySelector('[data-act="undo"]'), r = play.querySelector('[data-act="reset"]');
+      if (u) u.disabled = !history.length || over;
+      if (r) r.disabled = !moves || over;
+    };
+    // How far brick i can slide each way from where it is.
+    const range = (i) => {
+      const occ = new Array(n * n).fill(false);
+      blocks.forEach((x) => { occ[x] = true; });
+      cars.forEach((car, k) => { if (k !== i) P.carCells(car, pos[k], n).forEach((x) => { occ[x] = true; }); });
+      const car = cars[i], at = (q) => (car.h ? car.r * n + q : q * n + car.c);
+      let lo = pos[i], hi = pos[i];
+      while (lo > 0 && !occ[at(lo - 1)]) lo--;
+      while (hi + car.len < n && !occ[at(hi + car.len)]) hi++;
+      return [lo, hi];
+    };
+    const moveTo = (i, q) => {
+      history.push(pos);
+      pos = pos.slice();
+      pos[i] = q;
+      moves++;
+      hinted = -1;
+      draw();
+      checkDone();
+      checkLimit();
+    };
+    // Out of moves: ends like running out of time (done({timeUp, outOfMoves, state})).
+    const checkLimit = () => {
+      if (over || !limit || moves < limit) return;
+      over = true;
+      hint.off();
+      clock.clear();
+      play.style.pointerEvents = "none";
+      play.insertAdjacentHTML("afterbegin", `<div class="timeup">Out of moves</div>`);
+      const state = { pos: pos.slice() };
+      clock.after(1200, () => done({ timeUp: true, outOfMoves: true, state }));
+    };
+    const driveOut = () => {
+      g[0].style.transition = "transform 0.5s ease-in";
+      g[0].style.transform = `translate(${W + 24}px, ${exitRow * S}px)`;
+      g[0].classList.add("out");
+    };
+    const checkDone = () => {
+      if (!P.carsSolved(puzzle, pos)) return;
+      over = true;
+      hint.off();
+      clock.clear();
+      const secs = elapsed();
+      draw();
+      driveOut();
+      clock.after(900, () => done({ seconds: secs, moves, hints: hint.used() }));
+    };
+    draw();
+
+    if (playback) {
+      // Plays the fewest moves from the start, one every 0.7 s, then starts over.
+      const run = (k) => {
+        if (k === 0) { pos = puzzle.start.slice(); draw(); g[0].classList.remove("out"); }
+        el.querySelector(".h-left").textContent = `Move ${k} of ${fewest}`;
+        if (k === fewest) { driveOut(); return clock.after(2000, () => run(0)); }
+        clock.after(k === 0 ? 1000 : 700, () => { const [i, q] = show.state[k]; pos = pos.slice(); pos[i] = q; draw(); run(k + 1); });
+      };
+      run(0);
+      return () => clock.clear();
+    }
+    if (show) return () => clock.clear();
+
+    // Dragging: the brick follows the finger along its line, within the free space.
+    let drag = null;
+    const unit = () => (W + 40) / svg.getBoundingClientRect().width;  // board units per screen pixel
+    svg.addEventListener("pointerdown", (e) => {
+      const b = e.target.closest("[data-k]");
+      if (!b || over) return;
+      const i = Number(b.dataset.k);
+      drag = { i, x: e.clientX, y: e.clientY, from: pos[i], at: pos[i], lim: range(i) };
+      try { svg.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+      g[i].classList.add("drag");
+      e.preventDefault();
+    });
+    svg.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const car = cars[drag.i];
+      const d = ((car.h ? e.clientX - drag.x : e.clientY - drag.y) * unit()) / S;
+      drag.at = Math.max(drag.lim[0], Math.min(drag.lim[1], drag.from + d));
+      place(drag.i, drag.at, false);
+    });
+    const release = () => {
+      if (!drag) return;
+      const { i, from } = drag;
+      const q = Math.round(drag.at);
+      g[i].classList.remove("drag");
+      drag = null;
+      if (q !== from && !over) moveTo(i, q);
+      else place(i, pos[i]);
+    };
+    svg.addEventListener("pointerup", release);
+    svg.addEventListener("pointercancel", release);
+    play.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (!b || b.disabled || over) return;
+      if (b.dataset.act === "undo" && history.length) { pos = history.pop(); moves++; }
+      if (b.dataset.act === "reset") { history.length = 0; pos = puzzle.start.slice(); moves = 0; }
+      hinted = -1;
+      draw();
+      checkLimit();
+    });
+    // Hint: makes the next move of the fewest from here (and marks that brick in gold).
+    const hint = hintButton(el, opts, () => {
+      if (over) return false;
+      const path = P.solveCars(puzzle, pos);
+      if (!path || !path.length) return false;
+      const [i, q] = path[0];
+      moveTo(i, q);
+      if (!over) { hinted = i; draw(); }
+    });
+    return () => clock.clear();
+  }
+
   const api = {
     esc,
     games: { count, clash, maths, pattern, grid, target, back },
-    puzzles: { grid: numberGrid, light: lightPath, logic: whoHasWhat, pipes: pipeLink },
+    puzzles: { grid: numberGrid, light: lightPath, logic: whoHasWhat, pipes: pipeLink, cars: carEscape },
   };
   root.Play = api;
 })(this);

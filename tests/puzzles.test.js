@@ -166,3 +166,65 @@ test("who has what: one sentence per person, every clue shown once", () => {
   }
   assert.ok(merged > 5, `merged sentences seen: ${merged}`);
 });
+
+for (const tier of P.TIERS) {
+  test(`car escape (${tier}): bank boards are sound and need the tier's moves`, () => {
+    const bank = P.CAR_BANK[tier];
+    assert.ok(bank.length >= (tier === "hell" ? 30 : 300), `${bank.length} boards`);
+    assert.strictEqual(new Set(bank).size, bank.length, "no repeats");
+    const spec = P.CAR_SPECS[tier];
+    for (const code of bank) {
+      const board = P.decodeCars(code), { n, cars, blocks } = board;
+      assert.strictEqual(n, spec.n);
+      assert.ok(blocks.length >= spec.blocks[0] && blocks.length <= spec.blocks[1], "blocks");
+      const red = cars[0], exitRow = P.exitRowOf(n);
+      assert.ok(red.h && red.len === 2 && red.r === exitRow, "red brick across on the exit row");
+      const seen = new Set(blocks);
+      assert.strictEqual(seen.size, blocks.length);
+      assert.ok(blocks.every((x) => Math.floor(x / n) !== exitRow), "no block on the exit row");
+      for (const car of cars) {
+        assert.ok(!(car.h && car.r === exitRow && car !== red), "nothing else lies across the exit row");
+        assert.ok(car.h ? car.c + car.len <= n : car.r + car.len <= n);
+        for (const x of P.carCells(car, car.h ? car.c : car.r, n)) {
+          assert.ok(!seen.has(x), "no overlap");
+          seen.add(x);
+        }
+      }
+    }
+    // Fewest moves checked on a sample (the bank tool checked every one when it was made).
+    for (const code of bank.filter((_, k) => k % 15 === 0)) {
+      const board = P.decodeCars(code);
+      const sol = P.solveCars(board, board.cars.map((c) => (c.h ? c.c : c.r)));
+      assert.ok(sol && sol.length >= spec.moves[0] && sol.length <= spec.moves[1], `${sol && sol.length} moves`);
+    }
+  });
+
+  test(`car escape (${tier}): the answer is a list of real moves that frees the red brick, flipped or not`, () => {
+    let slowest = 0, flipped = 0;
+    const spec = P.CAR_SPECS[tier];
+    for (let s = 0; s < SEEDS; s++) {
+      const [p, ms] = timed(() => P.makeCars(tier, C.makeRng(`c:${tier}:${s}`)));
+      slowest = Math.max(slowest, ms);
+      if (p.exitRow !== P.exitRowOf(p.n)) flipped++;
+      assert.strictEqual(p.cars[0].r, p.exitRow);
+      assert.ok(!P.carsSolved(p, p.start));
+      let pos = p.start.slice();
+      for (const [i, q] of p.solution) {
+        assert.ok(P.carMoves(p, pos).some(([j, r]) => j === i && r === q), "a legal move");
+        pos = pos.slice(); pos[i] = q;
+      }
+      assert.ok(P.carsSolved(p, pos));
+      assert.ok(p.solution.length >= spec.moves[0] && p.solution.length <= spec.moves[1]);
+      assert.strictEqual(p.limit, spec.slack == null ? null : p.solution.length + spec.slack);
+    }
+    assert.ok(flipped > 0 && flipped < SEEDS, "some boards are flipped top to bottom");
+    assert.ok(slowest < 800, `slowest ${slowest.toFixed(0)} ms`);
+  });
+}
+
+test("car escape: boards encode and decode, blocks included", () => {
+  const p = { n: 8, cars: [{ r: 3, c: 1, len: 2, h: true }, { r: 5, c: 7, len: 3, h: false }], blocks: [63, 0] };
+  assert.deepStrictEqual(P.decodeCars(P.encodeCars(p)), p);
+  // A block stops a brick.
+  assert.ok(!P.carMoves({ n: 6, cars: [{ r: 2, c: 0, len: 2, h: true }], blocks: [15] }, [0]).some(([, q]) => q >= 2));
+});

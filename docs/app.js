@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.7.4";
+const VERSION = "0.8.0";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -41,6 +41,16 @@ function timerText(game) {
   }
   return info.seconds ? `${info.seconds} seconds` : "a countdown for the whole run";
 }
+
+// Car escape's move limit (Medium and up): on unless turned off. Also a setting for this phone.
+const CARLIMIT_KEY = "dbw-carlimit";
+let carLimit = (() => { try { return localStorage.getItem(CARLIMIT_KEY) !== "off"; } catch { return true; } })();
+function setCarLimit(on) {
+  carLimit = on;
+  try { localStorage.setItem(CARLIMIT_KEY, on ? "on" : "off"); } catch { /* not remembered */ }
+}
+const carLimitBox = () => `<label class="checkrow"><input type="checkbox" data-carlimit ${carLimit ? "checked" : ""}> Move limit</label>`;
+const CARLIMIT_NOTE = "Medium, Hard and Hell must be solved within a set number of moves (the fewest, plus 12, 8 or 3). Undo counts as a move.";
 
 const today = () => Core.dateKey();
 const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);
@@ -116,6 +126,11 @@ function todayView() {
         </div>`).join("")}
     </section>`;
 }
+
+// The Move limit tick box, in Settings and on Car escape's start screen.
+document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-carlimit]")) setCarLimit(e.target.checked);
+});
 
 view.addEventListener("click", (e) => {
   const a = e.target.closest("[data-act]");
@@ -363,6 +378,7 @@ function choosePuzzleTier(kind) {
       <p>${k.how}</p>
       ${tiersOf(kind).map((t) => `<button class="btn ${t === "easy" ? "" : t === "hell" ? "hell" : "ghost"}" style="margin-top:10px" data-t="${t}">${TIER_LABEL[t]}</button>`).join("")}
       ${tiersOf(kind).includes("hell") ? "" : '<p class="muted small" style="margin-top:14px">Solve a Hard one to open Hell.</p>'}
+      ${kind === "cars" ? `<div class="carlimit">${carLimitBox()}<p class="muted small">${CARLIMIT_NOTE}</p></div>` : ""}
     </div>`;
   body.onclick = (e) => {
     const t = e.target.closest("[data-t]");
@@ -391,13 +407,15 @@ function startPuzzle(body, kind, tier, daily) {
     stopCurrent = Play.puzzles[kind](body, {
       puzzle,
       limit: Puzzles.TIME_LIMITS[kind][tier],
-      done: ({ seconds, timeUp, state, hints = 0 }) => {
+      hints: { left: () => Core.hintsLeft(S, today()), take: () => { Core.useHint(S, today()); save(); } },
+      moveLimit: kind === "cars" && carLimit ? puzzle.limit : null,
+      done: ({ seconds, timeUp, outOfMoves, state, hints = 0 }) => {
         stopCurrent = null;
         if (timeUp) {
           body.innerHTML = `
             <div class="result">
-              <h1>Time's up</h1>
-              <div class="score">${fmtTime(Puzzles.TIME_LIMITS[kind][tier])}</div>
+              <h1>${outOfMoves ? "Out of moves" : "Time's up"}</h1>
+              <div class="score">${outOfMoves ? `${puzzle.limit} moves` : fmtTime(Puzzles.TIME_LIMITS[kind][tier])}</div>
               <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
               <p class="muted small">${daily ? "Try again: it's the same puzzle all day." : "Try again with a new puzzle."}</p>
               <div class="row-btns">
@@ -448,7 +466,7 @@ function showAnswer(body, kind, tier, daily, puzzle, mine) {
   setTitle(`${Puzzles.KINDS[kind].name} · ${TIER_LABEL[tier]} · answer`);
   body.innerHTML = `
     <div class="showpart" data-part="answer"></div>
-    <h2 class="showhead">Your board when time ran out</h2>
+    <h2 class="showhead">Your board at the end</h2>
     <div class="showpart" data-part="mine"></div>
     <div class="row-btns">
       <button class="btn ghost" data-close>Done</button>
@@ -589,6 +607,11 @@ function settingsView() {
       <p class="note">${timerStyle === "question"
         ? "Every question has its own countdown, and the game ends after a set number of questions. Running out of time counts as a miss."
         : "One countdown for the whole game: answer as many as you can before it ends."} Puzzles always have a countdown set by how hard they are.</p>
+    </section>
+    <section class="card setting">
+      <h2>Car escape</h2>
+      ${carLimitBox()}
+      <p class="note">${CARLIMIT_NOTE}</p>
     </section>
     <section class="card setting">
       <h2>Backup</h2>

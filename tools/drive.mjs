@@ -142,8 +142,18 @@ async function playGame(game) {
 // A tap on a Pipe link tile, the way a finger sends it (pointer down, then up on the same tile).
 const TAP = `const tap = (i) => { for (const t of ['pointerdown', 'pointerup']) document.querySelector('[data-c="' + i + '"] .pbg').dispatchEvent(new PointerEvent(t, { bubbles: true })); };`;
 
+// A finger drag on a Car escape brick: down on it, move by `cells` along its line, up.
+const DRAG = `const drag = (i, cells) => { const svg = document.querySelector('.carsvg'), car = window.__openPuzzle.cars[i];
+  const b = document.querySelector('.car[data-k="' + i + '"] rect').getBoundingClientRect(), x = b.left + 10, y = b.top + 10;
+  const px = cells * 60 * svg.getBoundingClientRect().width / (svg.viewBox.baseVal.width);
+  const at = (dx, dy) => ({ bubbles: true, pointerId: 1, clientX: x + dx, clientY: y + dy });
+  document.querySelector('.car[data-k="' + i + '"] rect').dispatchEvent(new PointerEvent('pointerdown', at(0, 0)));
+  svg.dispatchEvent(new PointerEvent('pointermove', car.h ? at(px / 2, 0) : at(0, px / 2)));
+  svg.dispatchEvent(new PointerEvent('pointermove', car.h ? at(px, 0) : at(0, px)));
+  svg.dispatchEvent(new PointerEvent('pointerup', car.h ? at(px, 0) : at(0, px))); };`;
+
 async function solvePuzzle(kind, tier) {
-  await waitFor("!!document.querySelector('.board, .lightsvg, .ltable, .pipesvg')");
+  await waitFor("!!document.querySelector('.board, .lightsvg, .ltable, .pipesvg, .carsvg')");
   await shot(`puzzle-${kind}-${tier}`);
   if (kind === "light") {
     // One arrow a second, 4 cells (240 units) apart, moved by a frame loop (not SVG animation).
@@ -193,6 +203,34 @@ async function solvePuzzle(kind, tier) {
     const ok = await waitFor("!!document.querySelector('.result')", 5000);
     check(ok, `pipes ${tier}: turning every tile into place shows "Solved!"`);
     if (ok && tier === "hard") await shot("solved-pipes");
+    return;
+  }
+  if (kind === "cars") {
+    const p = await ev("(() => { const p = window.__openPuzzle; return { start: p.start, fewest: p.solution.length, solution: p.solution, cars: p.cars, n: p.n }; })()");
+    const range = await ev(`Puzzles.CAR_SPECS.${tier}.moves`);
+    const lim = await ev("window.__openPuzzle.limit");
+    check(await ev("document.querySelector('.carinfo').textContent") === `Fewest moves: ${p.fewest}${lim ? ` · limit ${lim}` : ""}` && p.fewest >= range[0] && p.fewest <= range[1],
+      `cars ${tier}: needs ${p.fewest} moves at fewest, in the tier's range`);
+    if (tier === "easy") {
+      // A brick dragged too far stops at the next brick (or the edge).
+      const k = p.solution[0][0], car = p.cars[k];
+      const lim = await ev(`(() => { const p = window.__openPuzzle, n = p.n, occ = new Set(); p.cars.forEach((c, j) => { if (j !== ${k}) Puzzles.carCells(c, p.start[j], n).forEach((x) => occ.add(x)); });
+        const c = p.cars[${k}], at = (q) => (c.h ? c.r * n + q : q * n + c.c); let hi = p.start[${k}]; while (hi + c.len < n && !occ.has(at(hi + c.len))) hi++; let lo = p.start[${k}]; while (lo > 0 && !occ.has(at(lo - 1))) lo--; return [lo, hi]; })()`);
+      const dir = p.solution[0][1] > p.start[k] ? 1 : -1;
+      await ev(`(() => { ${DRAG} drag(${k}, ${dir * 9}); })()`);
+      const tf = await ev(`document.querySelector('.car[data-k="${k}"]').style.transform`);
+      const nums = tf.match(/-?[\d.]+/g).map(Number);
+      check((car.h ? nums[0] : nums[1]) === (dir > 0 ? lim[1] : lim[0]) * 60 && await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 1",
+        `cars: a brick dragged too far stops at the next brick or the edge (${tf})`);
+      await click('[data-act="undo"]');
+      check(await ev(`document.querySelector('.car[data-k="${k}"]').style.transform`) !== tf, "cars: Undo puts the brick back");
+      await click('[data-act="reset"]');
+      check(await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 0", "cars: Reset starts over");
+    }
+    await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const pos = p.start.slice(); p.solution.forEach(([i, q]) => { drag(i, q - pos[i]); pos[i] = q; }); })()`);
+    const ok = await waitFor("!!document.querySelector('.result')", 5000);
+    check(ok && await ev("document.querySelector('.car.red')?.classList.contains('out') ?? true"), `cars ${tier}: dragging the fewest moves frees the red brick and shows "Solved!"`);
+    if (ok && tier === "hell") await shot("solved-cars");
     return;
   }
   await ev(`(() => {
@@ -385,16 +423,67 @@ try {
   check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
   await click(".quit");
 
-  // Hints: each puzzle has 3. One hint puts one right piece in place and locks it.
-  const HINTED = { grid: ".cell.hinted", light: ".lightsvg .hinted", logic: ".lpick.hinted", pipes: ".ptile.hinted" };
-  for (const kind of ["grid", "light", "logic", "pipes"]) {
+  // Car escape's Show plays the fewest moves, one after another, and the red brick drives out.
+  await click('[data-tab="play"]');
+  await click('[data-freep="cars"]');
+  await click('[data-t="easy"]');
+  await waitFor("!!document.querySelector('.carsvg')");
+  await ev(`(() => { ${DRAG} drag(window.__openPuzzle.solution[0][0], window.__openPuzzle.solution[0][1] - window.__openPuzzle.start[window.__openPuzzle.solution[0][0]]); })()`);
+  await ev("window.__speed = 40");
+  await waitFor("document.querySelector('.result h1')?.textContent === \"Time's up\"", 15000);
+  await ev("window.__speed = 1");
+  await click("[data-show]");
+  const fewest = await ev("window.__openPuzzle.solution.length");
+  check(await waitFor(`document.querySelector('[data-part="answer"] .h-left')?.textContent === 'Move ${fewest} of ${fewest}'`, 15000)
+    && await waitFor("document.querySelector('[data-part=\"answer\"] .car.red').classList.contains('out')", 3000), "cars Show: the answer plays the fewest moves and the red brick drives out");
+  check(await ev("document.querySelector('[data-part=\"mine\"] .h-left').textContent") === "Moves: 0"
+    && await ev("document.querySelector('[data-part=\"mine\"] .carinfo').textContent.startsWith('Fewest')"), "cars Show: your board is shown as it was");
+  await shot("cars-show");
+  await click("[data-close]");
+
+  // Move limit (Medium and up): moves left count down; running out ends it like time-out.
+  await click('[data-tab="play"]');
+  await click('[data-freep="cars"]');
+  check(await ev("document.querySelector('[data-carlimit]').checked"), "cars: Move limit tick box, on by default");
+  await click('[data-t="medium"]');
+  await waitFor("!!document.querySelector('.carsvg')");
+  const lim = await ev("window.__openPuzzle.limit");
+  check(lim === await ev("window.__openPuzzle.solution.length + 12") && await ev("document.querySelector('.hud .h-left').textContent") === `Moves left: ${lim}`
+    && !(await ev("!!document.querySelector('[data-act=\"reset\"]')")), `cars Medium: ${lim} moves allowed (fewest + 12), no Reset`);
+  // Wiggle a brick that can move until the moves run out.
+  await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const [i, q] = p.solution[0]; const d = q - p.start[i];
+    for (let k = 0; k < ${lim}; k++) drag(i, k % 2 ? -d : d); })()`);
+  check(await waitFor("document.querySelector('.result h1')?.textContent === 'Out of moves'", 5000)
+    && await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Done|Show|Try again"
+    && !(await ev("S.puzzles['solved|cars|medium']")), "cars: running out of moves ends it (Done | Show | Try again), not solved");
+  await shot("cars-outofmoves");
+  await click("[data-close]");
+  await click('[data-tab="play"]');
+  await click('[data-freep="cars"]');
+  await click("[data-carlimit]");
+  check(await ev("localStorage.getItem('dbw-carlimit')") === "off", "cars: unticking Move limit is remembered");
+  await click('[data-t="medium"]');
+  await waitFor("!!document.querySelector('.carsvg')");
+  check(await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 0" && await ev("!!document.querySelector('[data-act=\"reset\"]')"), "cars: with the limit off, moves just count up and Reset is back");
+  await click(".quit");
+  await click('[data-tab="settings"]');
+  check(await ev("document.querySelector('[data-carlimit]').checked") === false, "Settings shows the same Move limit tick box");
+  await click("[data-carlimit]");
+  check(await ev("localStorage.getItem('dbw-carlimit')") === "on", "Settings turns the move limit back on");
+  await shot("settings-carlimit");
+
+  // Hints: 9 a day, shared by every puzzle. One hint puts one right piece in place.
+  let hintsLeft = 9;
+  const HINTED = { grid: ".cell.hinted", light: ".lightsvg .hinted", logic: ".lpick.hinted", pipes: ".ptile.hinted", cars: ".car.hinted" };
+  for (const kind of ["grid", "light", "logic", "pipes", "cars"]) {
     await click('[data-tab="play"]');
     await click(`[data-freep="${kind}"]`);
     await click('[data-t="easy"]');
     await waitFor("!!document.querySelector('[data-hint]')");
-    check(await ev("document.querySelector('[data-hint]').textContent") === "💡 Hint (3 left)", `${kind}: Hint button with 3 hints`);
+    check(await ev("document.querySelector('[data-hint]').textContent") === `💡 Hint (${hintsLeft} left today)`, `${kind}: Hint button shows the day's ${hintsLeft} hints left`);
     await click("[data-hint]");
-    check(await ev(`document.querySelectorAll('${HINTED[kind]}').length`) === 1 && await ev("document.querySelector('[data-hint]').textContent") === "💡 Hint (2 left)",
+    hintsLeft--;
+    check(await ev(`document.querySelectorAll('${HINTED[kind]}').length`) === 1 && await ev("document.querySelector('[data-hint]').textContent") === `💡 Hint (${hintsLeft} left today)`,
       `${kind}: a hint fills one piece and counts down`);
     if (kind === "pipes") {
       const i = await ev("Number(document.querySelector('.ptile.hinted').dataset.c)");
@@ -407,7 +496,7 @@ try {
     if (kind === "grid") {
       await click("[data-hint]");
       await click("[data-hint]");
-      check(await ev("document.querySelector('[data-hint]').disabled") && await ev("document.querySelector('[data-hint]').textContent") === "No hints left", "grid: after 3 hints the button is used up");
+      hintsLeft -= 2;
       const bestBefore = await ev("S.puzzles['best|grid|easy'] ?? null");
       await ev(`(() => { const p = window.__openPuzzle, q = (s) => document.querySelector(s);
         p.solution.forEach((v, i) => { const c = q('.cell[data-i="' + i + '"]'); if (c.classList.contains('given') || c.textContent == v) return; c.click(); q('.key[data-v="' + v + '"]').click(); }); })()`);
@@ -425,6 +514,22 @@ try {
       check(await ev("window.__layer.dataset.t") === a, "light: closing the puzzle stops the arrows");
     }
   }
+  // The last of the day's hints: then none, in any puzzle, until tomorrow.
+  await click('[data-tab="play"]');
+  await click('[data-freep="pipes"]');
+  await click('[data-t="medium"]');
+  await waitFor("!!document.querySelector('[data-hint]')");
+  for (let k = hintsLeft; k > 0; k--) await click("[data-hint]");
+  check(await ev("document.querySelector('[data-hint]').disabled") && await ev("document.querySelector('[data-hint]').textContent") === "No hints left today"
+    && await ev("S.puzzles['hints|' + Core.dateKey()]") === 9, "all 9 of the day's hints used: the button is used up");
+  await click(".quit");
+  await click('[data-tab="play"]');
+  await click('[data-freep="logic"]');
+  await click('[data-t="easy"]');
+  await waitFor("!!document.querySelector('[data-hint]')");
+  check(await ev("document.querySelector('[data-hint]').disabled"), "no hints in another puzzle either: they don't refill today");
+  check(await ev("Core.hintsLeft(S, Core.addDays(Core.dateKey(), 1))") === 9, "tomorrow has 9 again");
+  await click(".quit");
 
   // Every daily puzzle, every tier. Hell is hidden until that puzzle's Hard is solved.
   await click('[data-tab="today"]');
@@ -435,7 +540,7 @@ try {
   await click('[data-tab="play"]'); await click('[data-tab="today"]');
   check(await ev("!document.querySelector('[data-daily=\"pipes\"][data-tier=\"hell\"]')"), "an earlier Hard solve doesn't open today's Hell");
   await ev("delete S.puzzles['solved|pipes|hard']");
-  for (const kind of ["grid", "light", "logic", "pipes"]) {
+  for (const kind of ["grid", "light", "logic", "pipes", "cars"]) {
     for (const tier of ["easy", "medium", "hard", "hell"]) {
       if (tier === "hell") check(await ev(`!!document.querySelector('[data-daily="${kind}"][data-tier="hell"]')`), `${kind}: Hell appears on Today after Hard`);
       await click(`[data-daily="${kind}"][data-tier="${tier}"]`);
@@ -444,7 +549,7 @@ try {
       await click("[data-close]");
     }
   }
-  check(await ev("document.querySelectorAll('.tier.done').length") === 16, "all 16 daily puzzle buttons show a time");
+  check(await ev("document.querySelectorAll('.tier.done').length") === 20, "all 20 daily puzzle buttons show a time");
   check(await ev("document.documentElement.scrollWidth") <= 390, "Today fits the phone width with all four tiers showing");
   await shot("today-after");
 
@@ -476,8 +581,8 @@ try {
   check(await ev("document.querySelector('.ygrid i.today').classList.contains('l4')"), "today's square is the darkest (workout + puzzles)");
   await shot("progress-grid");
   await click(".ygrid i.today");
-  check(await waitFor("!!document.querySelector('.dayview')") && await ev("document.querySelectorAll('.dayview .sumlist')[1].children.length") === 16
-    && await ev("document.querySelector('.dayview').textContent.includes('Daily workout finished')"), "tapping today opens the day: workout finished, 16 daily puzzles");
+  check(await waitFor("!!document.querySelector('.dayview')") && await ev("document.querySelectorAll('.dayview .sumlist')[1].children.length") === 20
+    && await ev("document.querySelector('.dayview').textContent.includes('Daily workout finished')"), "tapping today opens the day: workout finished, 20 daily puzzles");
   await shot("progress-day");
   await click("[data-close]");
   await click('[data-calv="month"]');
@@ -489,7 +594,7 @@ try {
   check(await ev("document.querySelector('.monthbar strong').textContent") !== shownMonth, "‹ shows the month before");
   await click('[data-calm="1"]');
   check(await ev("[...document.querySelectorAll('.ptable')].every((t) => t.tBodies[0].rows.length === 4 && t.tBodies[0].rows[0].cells.length === 3)")
-    && await ev("document.querySelectorAll('.ptable').length") === 4, "Puzzles solved: a table (Easy to Hell × Solved, Fastest) for each puzzle");
+    && await ev("document.querySelectorAll('.ptable').length") === 5, "Puzzles solved: a table (Easy to Hell × Solved, Fastest) for each puzzle");
   await ev("document.querySelector('.ptable').scrollIntoView()");
   await shot("progress-ptable");
 

@@ -3,6 +3,8 @@
 (function (root) {
   // "hell" opens for a puzzle once its Hard has been solved (see Core.unlockedTiers).
   const TIERS = ["easy", "medium", "hard", "hell"];
+  // Car escape boards, made ahead of time by tools/make_cars.mjs (see makeCars).
+  const CAR_BANK = typeof module !== "undefined" ? require("./cars.js") : root.CarBank;
 
   // ==========================================================================
   // Number grid: every row, column and box holds 1..n once.
@@ -617,6 +619,241 @@
   }
 
   // ==========================================================================
+  // Car escape: slide the bricks along their own row or column until the red brick can
+  // leave through the exit on the right of its row. A move = one brick slid any distance.
+  // A brick is {r, c, len, h}: its top-left cell, length and whether it lies across (h).
+  // Blocks are single cells that never move. A board = {n, cars, blocks}; the red brick is
+  // cars[0]. A position is the list of each brick's moving coordinate (column if across).
+  // ==========================================================================
+  // moves = the fewest moves a board needs; slack = moves allowed beyond the fewest when the
+  // move limit is on (null = no limit); polish = extra rounds spent looking for a board with
+  // more positions to get lost in, once it's hard enough.
+  const CAR_SPECS = {
+    easy: { n: 6, cars: [9, 11], blocks: [0, 0], moves: [10, 16], slack: null, polish: 0 },
+    medium: { n: 6, cars: [11, 13], blocks: [0, 0], moves: [18, 28], slack: 12, polish: 0 },
+    hard: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [30, 37], slack: 8, polish: 0 },
+    hell: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [38, 60], slack: 3, polish: 0 },
+  };
+  const exitRowOf = (n) => Math.floor((n - 1) / 2);
+  const carCells = (car, p, n) => Array.from({ length: car.len }, (_, k) => (car.h ? car.r * n + p + k : (p + k) * n + car.c));
+  const carsSolved = (puzzle, pos) => pos[0] === puzzle.n - puzzle.cars[0].len;
+
+  // Every move from a position: [brick, new coordinate].
+  function carMoves(board, pos) {
+    const { n, cars, blocks = [] } = board;
+    const occ = new Array(n * n).fill(false);
+    blocks.forEach((x) => { occ[x] = true; });
+    cars.forEach((car, i) => carCells(car, pos[i], n).forEach((x) => { occ[x] = true; }));
+    const out = [];
+    cars.forEach((car, i) => {
+      const at = (q) => (car.h ? car.r * n + q : q * n + car.c);
+      for (let q = pos[i] - 1; q >= 0 && !occ[at(q)]; q--) out.push([i, q]);
+      for (let q = pos[i] + car.len; q < n && !occ[at(q)]; q++) out.push([i, q - car.len + 1]);
+    });
+    return out;
+  }
+
+  // A position as one number: base n-1 (a brick's coordinate is at most n-2), so up to 18
+  // bricks fit exactly on an 8×8 lot.
+  const keyer = (board) => {
+    const B = board.n - 1, W = board.cars.map((_, i) => B ** i);
+    return {
+      W, B,
+      key: (pos) => pos.reduce((k, p, i) => k + p * W[i], 0),
+      decode: (k) => W.map((w) => Math.floor(k / w) % B),
+    };
+  };
+
+  // The shortest list of moves from `pos` that frees the red brick, or null.
+  function solveCars(board, pos, limit = 400000) {
+    const { key, W } = keyer(board);
+    const goal = board.n - board.cars[0].len;
+    const from = new Map([[key(pos), null]]);
+    let frontier = [pos];
+    while (frontier.length && from.size < limit) {
+      const next = [];
+      for (const cur of frontier) {
+        const k0 = key(cur);
+        if (cur[0] === goal) {
+          const path = [];
+          for (let k = k0; from.get(k); k = from.get(k)[0]) path.unshift(from.get(k)[1]);
+          return path;
+        }
+        for (const [i, q] of carMoves(board, cur)) {
+          const k = k0 + (q - cur[i]) * W[i];
+          if (from.has(k)) continue;
+          from.set(k, [k0, [i, q]]);
+          const nx = cur.slice(); nx[i] = q;
+          next.push(nx);
+        }
+      }
+      frontier = next;
+    }
+    return null;
+  }
+
+  // Every position the bricks can reach from `start` (null past `cap`, or if the red brick
+  // can never get out), and how many moves each is from a freed red brick. Moves can be
+  // undone, so that's a search back from the freed positions. The board is rebuilt in one
+  // reused array for each position.
+  function exploreCars(board, start, cap) {
+    const { n, cars, blocks = [] } = board;
+    const { W, B, key, decode } = keyer(board);
+    const m = cars.length;
+    const fixed = cars.map((car) => (car.h ? car.r * n : car.c)), step = cars.map((car) => (car.h ? 1 : n));
+    const lens = cars.map((car) => car.len);
+    const occ = new Int8Array(n * n), base = new Int8Array(n * n);
+    blocks.forEach((x) => { base[x] = 1; });
+    const keys = [key(start)];
+    const index = new Map([[keys[0], 0]]);
+    const pos = new Int8Array(m), edges = [];
+    for (let s = 0; s < keys.length; s++) {
+      if (keys.length > cap) return null;
+      const k0 = keys[s];
+      for (let i = 0; i < m; i++) pos[i] = Math.floor(k0 / W[i]) % B;
+      occ.set(base);
+      for (let i = 0; i < m; i++) for (let j = 0, x = fixed[i] + pos[i] * step[i]; j < lens[i]; j++, x += step[i]) occ[x] = 1;
+      const out = [];
+      for (let i = 0; i < m; i++) {
+        const p = pos[i], f = fixed[i], st = step[i], L = lens[i];
+        for (let q = p - 1; q >= 0 && !occ[f + q * st]; q--) out.push(k0 + (q - p) * W[i]);
+        for (let q = p + L; q < n && !occ[f + q * st]; q++) out.push(k0 + (q - L + 1 - p) * W[i]);
+      }
+      const e = new Int32Array(out.length);
+      for (let j = 0; j < out.length; j++) {
+        let t = index.get(out[j]);
+        if (t === undefined) { t = keys.length; index.set(out[j], t); keys.push(out[j]); }
+        e[j] = t;
+      }
+      edges.push(e);
+    }
+    const goal = n - lens[0];
+    const dist = new Int16Array(keys.length).fill(-1);
+    let queue = [];
+    keys.forEach((k, s) => { if (k % B === goal) { dist[s] = 0; queue.push(s); } });
+    if (!queue.length) return null;
+    let far = 0;
+    for (;;) {
+      const next = [];
+      for (const s of queue) for (const t of edges[s]) if (dist[t] === -1) { dist[t] = dist[s] + 1; next.push(t); }
+      if (!next.length) break;
+      far++;
+      queue = next;
+    }
+    return { size: keys.length, far, at: (d, pick) => decode(pick(keys.filter((_, s) => dist[s] === d))) };
+  }
+
+  // Blocks and bricks are put down at random, then the board is improved a brick at a time
+  // (take one out, put one in) while its hardest position doesn't get easier, until it needs
+  // enough moves; then, for `polish` more rounds, while it has more positions to get lost in.
+  // The start is one of its hardest positions, capped at the tier's most moves; null if the
+  // board never needed enough moves. Nothing else lies across the red brick's row and no
+  // block sits on it (they could never get out of its way). Too slow for a phone:
+  // tools/make_cars.mjs runs it to fill the bank in cars.js.
+  function buildCars(tier, rng, rounds = 600) {
+    const spec = CAR_SPECS[tier];
+    const { n } = spec;
+    const exitRow = exitRowOf(n);
+    const CAP = n === 6 ? 12000 : 40000;
+    const taken = (b, start) => {
+      const occ = new Array(n * n).fill(false);
+      b.blocks.forEach((x) => { occ[x] = true; });
+      b.cars.forEach((car, i) => carCells(car, start[i], n).forEach((x) => { occ[x] = true; }));
+      return occ;
+    };
+    const place = (b, start) => {
+      const occ = taken(b, start);
+      for (let tries = 0; tries < 60; tries++) {
+        const len = rng.int(1, 10) <= 7 ? 2 : 3, h = rng.int(0, 1) === 1;
+        const r = h ? rng.int(0, n - 1) : rng.int(0, n - len), c = h ? rng.int(0, n - len) : rng.int(0, n - 1);
+        if (h && r === exitRow) continue;
+        const car = { r, c, len, h };
+        if (carCells(car, h ? c : r, n).some((x) => occ[x])) continue;
+        return [{ ...b, cars: b.cars.concat([car]) }, start.concat([h ? c : r])];
+      }
+      return null;
+    };
+    const fresh = () => {
+      let b = { n, cars: [{ r: exitRow, c: 0, len: 2, h: true }], blocks: [] }, start = [rng.int(0, 2)];
+      for (let k = rng.int(spec.blocks[0], spec.blocks[1]); b.blocks.length < k;) {
+        const x = rng.int(0, n * n - 1);
+        if (Math.floor(x / n) !== exitRow && !taken(b, start)[x]) b.blocks.push(x);
+      }
+      const want = rng.int(spec.cars[0], spec.cars[1]);
+      while (b.cars.length < want) { const nx = place(b, start); if (!nx) break; [b, start] = nx; }
+      return { b, start };
+    };
+    let cur = null, polished = 0;
+    for (let round = 0; round < rounds; round++) {
+      const ready = cur && cur.res.far >= spec.moves[0];
+      if (ready && polished++ >= spec.polish) break;
+      let cand;
+      if (!ready && (!cur || round % 150 === 0)) cand = fresh();
+      else {
+        let { b } = cur;
+        // Rebuild from the hardest position, so new bricks fit around where the others are.
+        let start = cur.res.at(cur.res.far, (ks) => ks[0]);
+        if (b.cars.length > spec.cars[0] && (b.cars.length >= spec.cars[1] || rng.int(0, 1))) {
+          const k = rng.int(1, b.cars.length - 1);
+          b = { ...b, cars: b.cars.filter((_, i) => i !== k) }; start = start.filter((_, i) => i !== k);
+        }
+        const nx = place(b, start);
+        if (nx) [b, start] = nx;
+        b = { ...b, cars: b.cars.map((car, i) => (car.h ? { ...car, c: start[i] } : { ...car, r: start[i] })) };
+        cand = { b, start };
+      }
+      const res = exploreCars(cand.b, cand.start, CAP);
+      if (!res) continue;
+      const better = !cur || (ready ? res.far >= spec.moves[0] && res.size > cur.res.size : res.far >= cur.res.far);
+      if (better || (!ready && round % 150 === 0)) cur = { ...cand, res };
+    }
+    buildCars.last = cur && { far: cur.res.far, size: cur.res.size };  // read by tools/make_cars.mjs tuning runs
+    if (!cur || cur.res.far < spec.moves[0]) return null;
+    const { b, res } = cur;
+    const d = Math.min(res.far, spec.moves[1]);
+    const start = res.at(d, rng.pick);
+    const cars = b.cars.map((car, i) => (car.h ? { ...car, c: start[i] } : { ...car, r: start[i] }));
+    const puzzle = { kind: "cars", tier, n, exitRow, cars, blocks: b.blocks, start, positions: res.size };
+    puzzle.solution = solveCars(puzzle, start);
+    return puzzle;
+  }
+
+  // The bank: each board is a string: the lot size, then 2 characters a piece (red first).
+  // The first is the piece's top-left cell in base 64, the second its shape: h/v = a brick
+  // 2 long across/down, H/V = 3 long, x = a block.
+  const CELL64 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
+  const encodeCars = (p) => String(p.n) + p.cars.map((car) => CELL64[car.r * p.n + car.c] + (car.len === 3 ? (car.h ? "H" : "V") : car.h ? "h" : "v")).join("")
+    + p.blocks.map((x) => CELL64[x] + "x").join("");
+  function decodeCars(code) {
+    const n = Number(code[0]);
+    const cars = [], blocks = [];
+    for (let k = 1; k < code.length; k += 2) {
+      const x = CELL64.indexOf(code[k]), t = code[k + 1];
+      if (t === "x") blocks.push(x);
+      else cars.push({ r: Math.floor(x / n), c: x % n, len: t === "H" || t === "V" ? 3 : 2, h: t === "h" || t === "H" });
+    }
+    return { n, cars, blocks };
+  }
+
+  // A board from the bank, maybe flipped top to bottom (the exit moves to the mirror row).
+  // limit = the most moves allowed when the move limit is on (null = none for this tier).
+  function makeCars(tier, rng) {
+    let { n, cars, blocks } = decodeCars(rng.pick(CAR_BANK[tier]));
+    let exitRow = exitRowOf(n);
+    if (rng.int(0, 1)) {
+      cars = cars.map((car) => ({ ...car, r: car.h ? n - 1 - car.r : n - car.r - car.len }));
+      blocks = blocks.map((x) => (n - 1 - Math.floor(x / n)) * n + (x % n));
+      exitRow = n - 1 - exitRow;
+    }
+    const start = cars.map((car) => (car.h ? car.c : car.r));
+    const puzzle = { kind: "cars", tier, n, exitRow, cars, blocks, start };
+    puzzle.solution = solveCars(puzzle, start);
+    const { slack } = CAR_SPECS[tier];
+    puzzle.limit = slack == null ? null : puzzle.solution.length + slack;
+    return puzzle;
+  }
+
+  // ==========================================================================
   // Daily puzzles: made from the date, so they're the same for everyone that day.
   // ==========================================================================
   // Countdown for each puzzle, in seconds, by difficulty.
@@ -625,6 +862,7 @@
     light: { easy: 180, medium: 360, hard: 720, hell: 900 },
     logic: { easy: 180, medium: 360, hard: 600, hell: 900 },
     pipes: { easy: 120, medium: 300, hard: 600, hell: 900 },
+    cars: { easy: 180, medium: 360, hard: 600, hell: 900 },
   };
 
   const KINDS = {
@@ -632,6 +870,7 @@
     light: { name: "Light path", icon: "✦", make: makeLightPath, how: "Tap a mirror to flip it. Guide the beam from the arrow past every star and out through the exit." },
     logic: { name: "Who has what", icon: "?", make: makeWhoHasWhat, how: "Read the clues and work out what each person has. Everyone has a different one of each." },
     pipes: { name: "Pipe link", icon: "╋", make: makePipes, how: "Tap a tile to turn it. Join every pipe into one network from the water source in the middle, with no open ends. Hold a tile (or use Lock) to lock it. On Hard and Hell, pipes can run off one edge and come back on the other." },
+    cars: { name: "Car escape", icon: "▬", make: makeCars, how: "Drag a brick along its own row or column to slide it. Make a way for the red brick to drive out through the exit on the right. Bricks lying across never share the red brick's row." },
   };
 
   function makePuzzle(kind, tier, rng) {
@@ -644,6 +883,7 @@
     LIGHT_SPECS, traceBeam, lightSolved, solveLight, countLightSolutions, makeLightPath,
     LOGIC_SPECS, CATEGORIES, permutations, allAssignments, clueHolds, countMatching, makeWhoHasWhat, clueText, clueGroups,
     PIPE_SPECS, turn, armCount, pipeNeighbour, pipeFlow, pipesSolved, countPipeSolutions, makePipes,
+    CAR_SPECS, exitRowOf, carCells, carMoves, carsSolved, solveCars, exploreCars, buildCars, encodeCars, decodeCars, makeCars, CAR_BANK,
   };
   if (typeof module !== "undefined") module.exports = api;
   else root.Puzzles = api;

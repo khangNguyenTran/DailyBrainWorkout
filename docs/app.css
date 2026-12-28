@@ -432,3 +432,40 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .lightsvg .hinted .slot { fill: color-mix(in srgb, var(--gold) 30%, var(--card)); }
 .ptile.hinted .pbg { stroke: var(--gold); stroke-width: 3; }
 .lightsvg .barrow { fill: var(--gold); stroke: var(--card); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+
+/* Car escape */
+.carsvg { width: 100%; max-width: 440px; display: block; margin: 8px auto 10px; touch-action: none; -webkit-touch-callout: none; user-select: none; }
+.carsvg .clot { fill: var(--line); }
+.carsvg .ccell { fill: var(--card); }
+.carsvg .cexit { fill: var(--card); }
+.carsvg .cexitarrow, .carsvg .carrow { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.carsvg .cexitarrow { stroke: var(--bad); }
+.carsvg .carrow { stroke: #fff; opacity: 0.85; }
+.car { cursor: grab; transition: transform 0.15s ease-out; }
+.car rect { fill: var(--car); stroke: var(--car-ol); stroke-width: 2; }
+.car.drag { cursor: grabbing; }
+.car.drag rect { stroke-width: 3; }
+.car.hinted rect { stroke: var(--gold); stroke-width: 4; }
+.car.red { --car: #d64545; --car-ol: #8f2424; }
+.car.c0 { --car: #8db8e8; --car-ol: #3f6e9e; }
+.car.c1 { --car: #9ccdb0; --car-ol: #3e7a57; }
+.car.c2 { --car: #e9c983; --car-ol: #9a7420; }
+.car.c3 { --car: #bba9e2; --car-ol: #5f4b94; }
+.car.c4 { --car: #8fd0d4; --car-ol: #2f7c80; }
+.car.c5 { --car: #c9d2db; --car-ol: #66727e; }
+@media (prefers-color-scheme: dark) {
+  .car.red { --car: #e05a5a; --car-ol: #ffb3b3; }
+  .car.c0 { --car: #2f5a85; --car-ol: #8db8e8; }
+  .car.c1 { --car: #2f6448; --car-ol: #9ccdb0; }
+  .car.c2 { --car: #7a5e1f; --car-ol: #e9c983; }
+  .car.c3 { --car: #4e3f7a; --car-ol: #bba9e2; }
+  .car.c4 { --car: #24646a; --car-ol: #8fd0d4; }
+  .car.c5 { --car: #46515c; --car-ol: #c9d2db; }
+}
+@media (prefers-reduced-motion: reduce) { .car { transition: none !important; } }
+.carsvg .cblock rect { fill: #7d8894; }
+.carsvg .cblock path { stroke: #c9d0d7; stroke-width: 4; stroke-linecap: round; }
+@media (prefers-color-scheme: dark) { .carsvg .cblock rect { fill: #3a434d; } .carsvg .cblock path { stroke: #6b7682; } }
+.checkrow { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.checkrow input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+.carlimit { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }

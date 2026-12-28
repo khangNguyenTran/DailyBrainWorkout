@@ -183,11 +183,12 @@
     out.best = { ...s.best };
     for (const [g, v] of Object.entries(t.best)) out.best[g] = Math.max(out.best[g] ?? -Infinity, v);
     out.workouts = { ...s.workouts, ...t.workouts };
-    // Puzzle keys: "solved|kind|tier" are counts (keep the higher); the rest are seconds (keep the faster).
+    // Puzzle keys: "solved|kind|tier" and "hints|date" are counts (keep the higher); the rest are
+    // seconds (keep the faster).
     out.puzzles = { ...s.puzzles };
     for (const [k, v] of Object.entries(t.puzzles)) {
       if (!(k in out.puzzles)) out.puzzles[k] = v;
-      else out.puzzles[k] = k.startsWith("solved|") ? Math.max(out.puzzles[k], v) : Math.min(out.puzzles[k], v);
+      else out.puzzles[k] = k.startsWith("solved|") || k.startsWith("hints|") ? Math.max(out.puzzles[k], v) : Math.min(out.puzzles[k], v);
     }
     const seen = new Set();
     for (const r of [...s.results, ...t.results]) {
@@ -199,6 +200,11 @@
     out.results.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
     return out;
   }
+
+  // Hints: 9 a day for all puzzles together (Today and Play). Used ones come back tomorrow.
+  const DAILY_HINTS = 9;
+  const hintsLeft = (state, date) => Math.max(0, DAILY_HINTS - (state.puzzles[`hints|${date}`] || 0));
+  const useHint = (state, date) => { state.puzzles[`hints|${date}`] = (state.puzzles[`hints|${date}`] || 0) + 1; };
 
   // Hell opens for a puzzle once its Hard has been solved (any day, daily or free play).
   const unlockedTiers = (state, kind, tiers) => tiers.filter((t) => t !== "hell" || (state.puzzles[`solved|${kind}|hard`] || 0) > 0);
@@ -220,7 +226,7 @@
   }
 
   const api = {
-    hash, makeRng, dateKey, addDays, weekday, gridColumns, daysInMonth, addMonths, dayActivity, dayLevel, unlockedTiers,
+    hash, makeRng, dateKey, addDays, weekday, gridColumns, daysInMonth, addMonths, dayActivity, dayLevel, unlockedTiers, DAILY_HINTS, hintsLeft, useHint,
     MIN_LEVEL, MAX_LEVEL, UP_AT, DOWN_BELOW, nextLevel,
     WORKOUT_ORDER, WORKOUT_SIZE, dailyGames,
     streak, bestStreak,

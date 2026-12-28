@@ -5,13 +5,13 @@ A brain-training web app for the phone. It's a home-screen app like KhangJournal
 ## What's in it
 **Today**
 - **Daily workout**: 5 one-minute games, picked by the date and ordered easiest first. Finishing all 5 counts toward your **day streak**.
-- **Daily puzzles**: 4 puzzles × Easy / Medium / Hard. They're the same for everyone on the same day and new each day. Your time shows on the button.
+- **Daily puzzles**: 5 puzzles × Easy / Medium / Hard (and Hell). They're the same for everyone on the same day and new each day. Your time shows on the button.
 
 **Play**: practise any game or puzzle, any time.
 
 **Progress**: day streak, best streak, a level chart for each game, best scores, and puzzles solved with your fastest times.
 
-**Settings**: save a backup, restore one, reset.
+**Settings**: timer style, Car escape's move limit, save a backup, restore one, reset.
 
 ### Games (levels 1–10, easy to hard)
 | Game | What you do | Gets harder by |
@@ -46,17 +46,22 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 | Light path: flip mirrors so the beam lights every star and reaches the exit (an arrow a second rides the beam to show its direction) | 8×8, 10 mirrors | 10×10, 16 mirrors | 15×15, 28 mirrors | 15×15, 32 mirrors, 7 stars |
 | Who has what: work out who has which item from the clues (clues about one person are one sentence) | 3 people × 2 facts | 4 × 2 | 4 × 3 | 4 × 4 |
 | Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges | 9×9, wrapping |
+| Car escape: drag the bricks along their row or column so the red brick can drive out the exit on the right (6×6) | 10–16 moves at fewest | 18–28 | 30–37 | 38 or more |
 
-Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Done | Show | Try again (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
+Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min, Car escape 3 / 6 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Done | Show | Try again (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
 
-Every puzzle has **3 hints**: a hint puts one right piece in place and locks it. Hinted solves count as solved but not as a fastest time.
+**Hints: 9 a day**, shared by every puzzle (Today and Play). They don't come back until tomorrow. A hint puts one right piece in place and locks it (in Car escape it makes the next move of the shortest way out). Hinted solves count as solved but not as a fastest time.
 
-Every puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Hard and Hell are long because of their size.
+**Car escape move limit** (a tick box on its start screen and in Settings, on by default): Medium, Hard and Hell must be solved within the fewest moves plus 12, 8 or 3. Moves left shows at the top; Undo counts as a move and there's no Reset. Running out ends it like Time's up.
+
+Car escape shows the fewest moves under the board, and Show plays that shortest way out. Its boards come from a bank (300 per tier, 200 for Hell) made ahead of time on the PC (`tools/make_cars.mjs`), because finding hard ones takes seconds each; a day's board is picked from it by the date and is sometimes flipped top to bottom.
+
+Every other puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Hard and Hell are long because of their size.
 
 ### Progress
 - Streak, best streak and number of workouts.
 - An activity calendar (Grid | Month, like KhangJournal): darker = more done, ✓ = daily workout finished; tap a day to see what you played.
-- A level chart for each game, and a Solved / Fastest table (Easy, Medium, Hard) for each puzzle.
+- A level chart for each game, and a Solved / Fastest table (Easy to Hell) for each puzzle.
 
 ## Install on the iPhone
 The app is on GitHub Pages: **https://khangnguyentran.github.io/DailyBrainWorkout/** (code: https://github.com/khangNguyenTran/DailyBrainWorkout, Pages serves `main` / `docs`).
@@ -77,12 +82,14 @@ From this folder, run `python -m http.server 8000 -d docs` and open `http://loca
 | `screenshots/compare.html` | Before/after screenshots of each redesign |
 | `docs/core.js` | Seeded random numbers, dates, levels, streaks, saved data, backup merge |
 | `docs/games.js` | Question makers for the 7 games, all levels |
-| `docs/puzzles.js` | The 3 puzzle makers and their one-answer solvers |
+| `docs/puzzles.js` | The puzzle makers and their solvers |
+| `docs/cars.js` | The Car escape board bank (made by `tools/make_cars.mjs`; don't edit by hand) |
 | `docs/play.js` | The game and puzzle screens |
 | `docs/app.js` | Tabs, the workout flow, progress, settings, backup |
 | `docs/sw.js` | Offline cache: **bump `CACHE` on every change** |
 | `tools/make_icons.py` | Draws the icons (needs Pillow) |
 | `tools/drive.mjs` | Plays everything in headless Edge at iPhone size |
+| `tools/make_cars.mjs` | Makes the Car escape bank on all cores: `node tools/make_cars.mjs 300 [tier ...]` (naming tiers remakes only those, keeping boards that still fit) |
 | `tools/snapshot.py` | Copies the current version into `versions\` (5 newest kept) |
 
 Every random choice comes from a generator seeded with the date (and the game or puzzle), so a day's workout and puzzles are fixed. Free play seeds from the clock.
@@ -94,7 +101,7 @@ Every random choice comes from a generator seeded with the date (and the game or
   - every puzzle tier: exactly one answer, no wasted clues, fast enough for a phone.
 - `node tools/drive.mjs [screenshot folder]` runs the app in headless Edge at iPhone size and checks:
   - all 7 games reach their result screens (with the page clock sped up);
-  - all 16 puzzle tiers can be solved with real taps, Hell opens only after Hard, and every screen fits the phone width;
+  - all 20 puzzle tiers can be solved with real taps, Hell opens only after Hard, and every screen fits the phone width;
   - both timer styles, questions running out of time, and a puzzle running out of time;
   - the streak, saved data surviving a reload, offline mode, and no script errors.
 
