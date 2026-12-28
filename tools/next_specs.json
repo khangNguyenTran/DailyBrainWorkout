@@ -1,0 +1,4 @@
+{
+  "hard": { "n": 7, "cars": [14, 18], "blocks": [1, 1], "moves": [30, 37], "slack": 8, "polish": 30 },
+  "hell": { "n": 8, "cars": [16, 18], "blocks": [2, 3], "moves": [38, 60], "slack": 3, "polish": 30 }
+}

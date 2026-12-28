@@ -469,3 +469,5 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .checkrow { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
 .checkrow input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 .carlimit { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.glevel small { display: block; font-size: 0.75em; font-weight: 500; color: var(--muted); text-align: right; }
+.randomlvl { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 12px; }

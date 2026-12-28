@@ -28,6 +28,8 @@ Inside a timed game it also gets harder as you go: one level up every few right 
 
 **Adaptive levels:** each game remembers your level. Score **85% or more** and it goes up one; **under 60%** and it goes down one.
 
+**At the top level (10)** the daily workout plays that game at a random level from 1 to 10, picked by the date (Today shows it, marked "random"). It counts for the workout and streak but doesn't change your level, best score or chart.
+
 **Choosing a level in Play:** use − / + on a game's intro to play any level from 1 up to the highest you've reached.
 - A level below yours is **practice**: it's saved, but it doesn't change your level, best score or chart.
 - A higher level you reached before counts as normal.

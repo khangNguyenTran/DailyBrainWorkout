@@ -531,6 +531,17 @@ try {
   check(await ev("Core.hintsLeft(S, Core.addDays(Core.dateKey(), 1))") === 9, "tomorrow has 9 again");
   await click(".quit");
 
+  // At the top level, Today shows the daily workout's random level for that game.
+  await click('[data-tab="today"]');
+  const topGame = await ev("Core.dailyGames(Core.dateKey())[0]");
+  const ownLevel = await ev(`S.levels['${topGame}'] || 1`);
+  await ev(`S.levels['${topGame}'] = 10`);
+  await click('[data-tab="play"]'); await click('[data-tab="today"]');
+  const rl = await ev(`Core.workoutLevel(S, '${topGame}', Core.dateKey())`);
+  check(rl.random && await ev("document.querySelector('.glevel').textContent") === `Level ${rl.level}random`, `top level: Today shows ${topGame}'s random level for the day (${rl.level})`);
+  await shot("today-random-level");
+  await ev(`S.levels['${topGame}'] = ${ownLevel}`);
+
   // Every daily puzzle, every tier. Hell is hidden until that puzzle's Hard is solved.
   await click('[data-tab="today"]');
   check(await ev("document.querySelectorAll('[data-tier=\"hell\"]').length") === 0, "no Hell buttons before any Hard is solved");

@@ -151,15 +151,24 @@
     return Math.min(MAX_LEVEL, top);
   }
 
+  // At the top level, the daily workout plays a game at a random level instead (the same all
+  // day). Returns {level, random}.
+  function workoutLevel(state, game, date) {
+    const own = levelOf(state, game);
+    if (own < MAX_LEVEL) return { level: own, random: false };
+    return { level: makeRng(`level:${date}:${game}`).int(MIN_LEVEL, MAX_LEVEL), random: true };
+  }
+
   // Records a finished game and moves its level. Returns {before, after}.
   // mode "practice" = played at a level you picked below your own: saved, but the level,
-  // best score and chart stay as they were.
-  function recordResult(state, { date, game, score, accuracy, mode, level }) {
+  // best score and chart stay as they were. random = a daily workout game at a random level
+  // (see workoutLevel): it counts for the workout but, like practice, changes nothing else.
+  function recordResult(state, { date, game, score, accuracy, mode, level, random = false }) {
     const before = levelOf(state, game);
-    const practice = mode === "practice";
+    const practice = mode === "practice" || random;
     const after = practice ? before : nextLevel(before, accuracy);
     state.levels[game] = after;
-    state.results.push({ date, game, level: practice ? level : before, score, accuracy: Math.round(accuracy * 100) / 100, mode });
+    state.results.push({ date, game, level: practice ? level : before, score, accuracy: Math.round(accuracy * 100) / 100, mode, ...(random ? { random } : {}) });
     if (!practice && !(state.best[game] >= score)) state.best[game] = score;
     return { before, after };
   }
@@ -168,7 +177,7 @@
   function levelHistory(state, game) {
     const byDay = new Map();
     for (const r of state.results) {
-      if (r.game !== game || r.mode === "practice") continue;
+      if (r.game !== game || r.mode === "practice" || r.random) continue;
       byDay.set(r.date, Math.max(byDay.get(r.date) || 0, r.level));
     }
     return [...byDay].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, level]) => ({ date, level }));
@@ -230,7 +239,7 @@
     MIN_LEVEL, MAX_LEVEL, UP_AT, DOWN_BELOW, nextLevel,
     WORKOUT_ORDER, WORKOUT_SIZE, dailyGames,
     streak, bestStreak,
-    SCHEMA, emptyState, normalize, levelOf, topLevel, recordResult, levelHistory, merge,
+    SCHEMA, emptyState, normalize, levelOf, topLevel, workoutLevel, recordResult, levelHistory, merge,
   };
   if (typeof module !== "undefined") module.exports = api;
   else root.Core = api;

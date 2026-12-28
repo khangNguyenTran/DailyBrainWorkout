@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -110,7 +110,8 @@ function todayView() {
       <p class="muted small" style="margin-top:-6px">Five short games, easiest first. About 5 minutes.</p>
       <ul class="games">${games.map((g) => {
         const info = Games.INFO[g];
-        return `<li><span class="gicon">${info.icon}</span><span class="gname">${info.name}<small>${info.skill}</small></span><span class="glevel">Level ${Core.levelOf(S, g)}</span>${doneToday(g) ? '<span class="check">✓</span>' : ""}</li>`;
+        const wl = Core.workoutLevel(S, g, today());
+        return `<li><span class="gicon">${info.icon}</span><span class="gname">${info.name}<small>${info.skill}</small></span><span class="glevel">Level ${wl.level}${wl.random ? "<small>random</small>" : ""}</span>${doneToday(g) ? '<span class="check">✓</span>' : ""}</li>`;
       }).join("")}</ul>
       <button class="btn ${done === games.length ? "ghost" : ""}" data-act="workout">${startLabel}</button>
     </section>
@@ -196,6 +197,9 @@ function runGame(body, game, mode, after, pick = null, autostart = false) {
   const info = Games.INFO[game];
   const own = Core.levelOf(S, game);
   const top = Core.topLevel(S, game);
+  // At the top level the daily workout picks a random level for the day.
+  const daily = mode === "daily" ? Core.workoutLevel(S, game, today()) : null;
+  const random = !!daily?.random;
   if (pick && !(pick.level >= 1 && pick.level <= top)) pick.level = own;
   setTitle(info.name);
   const picker = pick ? `
@@ -209,6 +213,7 @@ function runGame(body, game, mode, after, pick = null, autostart = false) {
       <div class="gicon">${info.icon}</div>
       <h1>${info.name}</h1>
       <p class="muted">${info.skill} · your level ${own} of 10</p>
+      ${random ? `<p class="randomlvl"><b>Today: level ${daily.level}</b><small class="muted">You've reached the top level, so the daily workout picks a random level each day. It doesn't change your level or best score.</small></p>` : ""}
       ${picker}
       <div class="timerpick"><span class="muted small">Timer</span>${timerSwitch()}<small class="muted tdesc"></small></div>
       <p>${info.how}</p>
@@ -243,7 +248,7 @@ function runGame(body, game, mode, after, pick = null, autostart = false) {
     };
   }
   body.querySelector("[data-go]").onclick = () => {
-    const level = pick ? pick.level : own;
+    const level = pick ? pick.level : daily ? daily.level : own;
     // Below your own level it's practice; at or above (up to your best) it counts as normal.
     const playMode = pick && level < own ? "practice" : mode;
     // The daily workout is the same all day; free play is new every time.
@@ -256,7 +261,7 @@ function runGame(body, game, mode, after, pick = null, autostart = false) {
         stopCurrent = null;
         // A higher level you reached before counts as normal: it becomes your level from here.
         if (pick && level > own) S.levels[game] = level;
-        const change = Core.recordResult(S, { date: today(), game, score: res.score, accuracy: res.accuracy, mode: playMode, level });
+        const change = Core.recordResult(S, { date: today(), game, score: res.score, accuracy: res.accuracy, mode: playMode, level, random });
         if (pick) pick.level = playMode === "practice" ? level : change.after;
         // Mark the day as soon as the 5th game ends, so closing the app here still keeps the streak.
         if (mode === "daily" && Core.dailyGames(today()).every(doneToday) && !S.workouts[today()]) {
@@ -264,17 +269,18 @@ function runGame(body, game, mode, after, pick = null, autostart = false) {
           finishedNow = true;
         }
         save();
-        showResult(body, game, res, change, playMode, after, level);
+        showResult(body, game, res, change, playMode, after, level, random);
       },
     });
   };
   if (autostart) body.querySelector("[data-go]").click();
 }
 
-function showResult(body, game, res, { before, after: lvl }, mode, after, played) {
+function showResult(body, game, res, { before, after: lvl }, mode, after, played, random = false) {
   const pct = Math.round(res.accuracy * 100);
-  const practice = mode === "practice";
-  const lvlLine = practice ? `Practice at level ${played} · your level stays ${lvl}`
+  const practice = mode === "practice" || random;
+  const lvlLine = random ? `Random level ${played} · you stay at the top level (${lvl})`
+    : practice ? `Practice at level ${played} · your level stays ${lvl}`
     : lvl > before ? `Level up! ${before} → ${lvl}` : lvl < before ? `Level ${before} → ${lvl} (easier next time)` : `Staying at level ${lvl}`;
   const best = !practice && S.best[game] === res.score && res.score > 0;
   body.innerHTML = `
@@ -284,7 +290,8 @@ function showResult(body, game, res, { before, after: lvl }, mode, after, played
       ${best ? '<p><b>New best!</b></p>' : ""}
       <p>${esc(res.line)} · ${pct}%</p>
       <span class="lvl ${!practice && lvl > before ? "up" : !practice && lvl < before ? "down" : ""}">${lvlLine}</span>
-      <p class="muted small">${practice ? "Practice games don't change your level, best score or chart." : "85% or more moves you up a level; under 60% moves you down."}</p>
+      <p class="muted small">${random ? "At the top level, the daily workout plays a random level each day. It doesn't change your level, best score or chart."
+        : practice ? "Practice games don't change your level, best score or chart." : "85% or more moves you up a level; under 60% moves you down."}</p>
       <div class="row-btns">${typeof after.buttons === "function" ? after.buttons({ before, after: lvl }, mode) : after.buttons}</div>
     </div>`;
   after.wire(body, { before, after: lvl });
@@ -319,7 +326,7 @@ function workoutSummary(body, games) {
   }
   const rows = games.map((g) => {
     const r = [...S.results].reverse().find((x) => x.date === today() && x.game === g && x.mode === "daily");
-    return `<li><span>${Games.INFO[g].name}</span><span>${r ? r.score : "–"} · level ${Core.levelOf(S, g)}</span></li>`;
+    return `<li><span>${Games.INFO[g].name}</span><span>${r ? r.score : "–"} · ${r?.random ? `random level ${r.level}` : `level ${Core.levelOf(S, g)}`}</span></li>`;
   }).join("");
   const st = Core.streak(workoutDays(), today());
   setTitle("Daily workout");

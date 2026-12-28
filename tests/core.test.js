@@ -171,3 +171,23 @@ test("hints: 9 a day for every puzzle together, back the next day, kept by a bac
   C.useHint(t, "2026-12-28");
   assert.strictEqual(C.hintsLeft(C.merge(t, s), "2026-12-28"), 0, "the higher count wins");
 });
+
+test("top level: the daily workout plays a random level, the same all day, changing nothing else", () => {
+  const s = C.emptyState();
+  s.levels.maths = 9;
+  assert.deepStrictEqual(C.workoutLevel(s, "maths", "2026-12-28"), { level: 9, random: false });
+  s.levels.maths = 10;
+  const days = Array.from({ length: 40 }, (_, k) => C.addDays("2026-12-01", k));
+  const levels = days.map((d) => C.workoutLevel(s, "maths", d));
+  assert.ok(levels.every((l) => l.random && l.level >= 1 && l.level <= 10));
+  assert.ok(new Set(levels.map((l) => l.level)).size >= 5, "levels vary from day to day");
+  assert.deepStrictEqual(C.workoutLevel(s, "maths", days[3]), levels[3], "the same all day");
+  s.best.maths = 50;
+  const { level } = levels[0];
+  const change = C.recordResult(s, { date: days[0], game: "maths", score: 99, accuracy: 0.2, mode: "daily", level, random: true });
+  assert.deepStrictEqual(change, { before: 10, after: 10 });
+  assert.strictEqual(s.best.maths, 50, "best score untouched");
+  const r = s.results.at(-1);
+  assert.ok(r.mode === "daily" && r.random && r.level === level, "counts as a daily workout game");
+  assert.strictEqual(C.levelHistory(s, "maths").length, 0, "not on the chart");
+});
