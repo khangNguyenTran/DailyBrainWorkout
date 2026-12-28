@@ -430,12 +430,17 @@ try {
   await click('[data-tab="today"]');
   check(await ev("document.querySelectorAll('[data-tier=\"hell\"]').length") === 0, "no Hell buttons before any Hard is solved");
   await shot("today-before");
+  // A Hard solved on another day opens Hell in Play, but not on Today: today's Hard comes first.
+  await ev("S.puzzles['solved|pipes|hard'] = 1");
+  await click('[data-tab="play"]'); await click('[data-tab="today"]');
+  check(await ev("!document.querySelector('[data-daily=\"pipes\"][data-tier=\"hell\"]')"), "an earlier Hard solve doesn't open today's Hell");
+  await ev("delete S.puzzles['solved|pipes|hard']");
   for (const kind of ["grid", "light", "logic", "pipes"]) {
     for (const tier of ["easy", "medium", "hard", "hell"]) {
       if (tier === "hell") check(await ev(`!!document.querySelector('[data-daily="${kind}"][data-tier="hell"]')`), `${kind}: Hell appears on Today after Hard`);
       await click(`[data-daily="${kind}"][data-tier="${tier}"]`);
       await solvePuzzle(kind, tier);
-      if (tier === "hard") check(await ev("document.querySelector('.hellnote')?.textContent.includes('Hell is now open')"), `${kind}: solving Hard says Hell is open`);
+      if (tier === "hard") check(await ev(`document.querySelector('.hellnote')?.textContent.includes("Today's Hell is now open")`), `${kind}: solving today's Hard says today's Hell is open`);
       await click("[data-close]");
     }
   }

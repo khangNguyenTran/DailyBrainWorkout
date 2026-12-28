@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.7.3";
+const VERSION = "0.7.4";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -50,6 +50,8 @@ const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}
 const TIER_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard", hell: "Hell" };
 // Hell appears for a puzzle once its Hard has been solved.
 const tiersOf = (kind) => Core.unlockedTiers(S, kind, Puzzles.TIERS);
+// Today's Hell opens only once today's Hard is solved; Play's Hell stays open after any Hard solve.
+const todayTiers = (kind) => Puzzles.TIERS.filter((t) => t !== "hell" || S.puzzles[puzzleKey(today(), kind, "hard")] != null);
 
 // --- tabs --------------------------------------------------------------------------
 let tab = "today";
@@ -107,7 +109,7 @@ function todayView() {
       <p class="muted small" style="margin-top:-6px">New every day. Pick a difficulty.</p>
       ${Object.entries(Puzzles.KINDS).map(([kind, k]) => `
         <div class="puz"><span class="gicon">${k.icon}</span><span class="gname">${k.name}</span>
-          <span class="tiers">${tiersOf(kind).map((t) => {
+          <span class="tiers">${todayTiers(kind).map((t) => {
             const secs = S.puzzles[puzzleKey(today(), kind, t)];
             return `<button class="tier ${t}${secs != null ? " done" : ""}" data-daily="${kind}" data-tier="${t}">${secs != null ? fmtTime(secs) : TIER_LABEL[t]}</button>`;
           }).join("")}</span>
@@ -413,7 +415,7 @@ function startPuzzle(body, kind, tier, daily) {
         const prev = S.puzzles[key];
         if (daily) S.puzzles[key] = prev == null ? seconds : Math.min(prev, seconds);
         const solvedKey = `solved|${kind}|${tier}`;
-        const hellOpens = tier === "hard" && !S.puzzles[solvedKey];
+        const hellOpens = tier === "hard" && (daily ? prev == null : !S.puzzles[solvedKey]);
         S.puzzles[solvedKey] = (S.puzzles[solvedKey] || 0) + 1;
         const bestKey = `best|${kind}|${tier}`;
         // A solve that used hints still counts as solved, but not as a fastest time.
@@ -426,7 +428,7 @@ function startPuzzle(body, kind, tier, daily) {
             <div class="score">${fmtTime(seconds)}</div>
             ${best ? "<p><b>Your fastest yet!</b></p>" : ""}
             ${hints ? `<p class="muted">Solved with ${hints} ${hints === 1 ? "hint" : "hints"} · hinted solves don't count for your fastest time</p>` : ""}
-            ${hellOpens ? `<p class="hellnote">🔥 Hell is now open for ${k.name}.</p>` : ""}
+            ${hellOpens ? `<p class="hellnote">🔥 ${daily ? "Today's Hell" : "Hell"} is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
             <div class="row-btns">
               <button class="btn ${daily ? "" : "ghost"}" data-close>Done</button>

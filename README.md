@@ -40,7 +40,7 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 - **Each question**: every question has its own countdown and the game ends after a set number (Quick count 12 × 8 s, Colour clash 20 × 4 s, Maths sprint 15 × 10 s, What comes next 10 × 12 s, Number target 5 × 45 s, Memory grid 3 s + 1.2 s per square for each answer). Running out of time counts as a miss and shows the answer.
 - Back memory moves at its own pace; its bar shows the whole run or each letter.
 
-| Puzzle | Easy | Medium | Hard | Hell (opens after a Hard is solved) |
+| Puzzle | Easy | Medium | Hard | Hell (Today: after today's Hard is solved; Play: after any Hard is solved) |
 |---|---|---|---|---|
 | Number grid: each row, column and bold box has each number once | 6×6 (boxes of 2 rows × 3 columns) | 9×9 | 16×16 (the board scrolls) | 25×25 (the board scrolls) |
 | Light path: flip mirrors so the beam lights every star and reaches the exit (an arrow a second rides the beam to show its direction) | 8×8, 10 mirrors | 10×10, 16 mirrors | 15×15, 28 mirrors | 15×15, 32 mirrors, 7 stars |
