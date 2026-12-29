@@ -34,7 +34,7 @@ Inside a timed game it also gets harder as you go: one level up every few right 
 - A level below yours is **practice**: it's saved, but it doesn't change your level, best score or chart.
 - A higher level you reached before counts as normal.
 - The daily workout always uses your own level.
-- After a game in Play: **Play again | Done**. When the next level is open (after a level-up, or after practice below your best), Done becomes **Next level**, which starts it straight away.
+- After a game in Play the buttons are one per line: **Next level** (when it's open: after a level-up, or after practice below your best; it starts straight away), **Play again**, **Done**.
 
 ### Timer
 Pick the style on any game's start screen or in Settings (remembered on this phone):
@@ -50,7 +50,7 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 | Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges | 9×9, wrapping |
 | Car escape: drag the bricks along their row or column so the red brick can drive out the exit on the right (6×6) | 10–16 moves at fewest | 18–28 | 30–37 | 38 or more |
 
-Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min, Car escape 3 / 6 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Show | Try again | Done (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
+Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min, Car escape 3 / 6 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Try again, Show and Done (one per line) (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
 
 **Hints: 9 a day**, shared by every puzzle (Today and Play). They don't come back until tomorrow. A hint puts one right piece in place and locks it (in Car escape it makes the next move of the shortest way out). Hinted solves count as solved but not as a fastest time.
 

@@ -320,8 +320,9 @@ try {
   await ev("window.__speed = 40");
   await waitFor("!!document.querySelector('.result')", 30000);
   await ev("window.__speed = 1");
-  check(await ev(`(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-again') && b[1].hasAttribute('data-nextlvl') && b[1].textContent === 'Next level (${mathsLevel + 1})'; })()`),
-    "level-up result: Play again | Next level, in place of Done on the right");
+  check(await ev(`(() => { const b = [...document.querySelectorAll('.result .col-btns .btn')]; return b.map((x) => x.textContent).join('|') === 'Next level (${mathsLevel + 1})|Play again|Done'
+      && b.slice(1).every((x, k) => Math.round(x.getBoundingClientRect().top - b[k].getBoundingClientRect().bottom) === 26); })()`),
+    "level-up result, one per line half a button apart: Next level, Play again, Done");
   await shot("next-level");
   await click("[data-nextlvl]");
   check(await waitFor(`document.querySelector('.hud .h-right')?.textContent === 'Level ${mathsLevel + 1}'`), "Next level starts the new level straight away");
@@ -354,7 +355,7 @@ try {
   await ev("window.__speed = 1");
   check(await ev("S.levels.clash") === 4 && await ev("S.results.at(-1).mode") === "practice", "practice kept level 4 and was saved as practice");
   check(await ev("document.querySelector('.lvl').textContent.includes('your level stays 4')"), "result says the level stays");
-  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Play again|Next level (3)", "practice at level 2: Play again | Next level (3)");
+  check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === "Next level (3)|Play again|Done", "practice at level 2: Next level (3), Play again, Done");
   await click("[data-again]");
   check(await waitFor("document.querySelector('.lv-now')?.textContent === 'Level 2'"), "Play again keeps the picked level");
   await click(".quit");
@@ -408,7 +409,7 @@ try {
   check(await waitFor("document.querySelector('.result h1')?.textContent === \"Time's up\"", 15000), "a puzzle that runs out of time shows Time's up");
   await ev("window.__speed = 1");
   check(!(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: not counted as solved");
-  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Show|Try again|Done", "Time's up buttons: Show | Try again | Done (Done on the right)");
+  check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === "Try again|Show|Done", "Time's up buttons, one per line: Try again, Show, Done");
   await shot("puzzle-timeup");
   // Show: the answer, then the player's board as it was when time ran out; no clock, no taps.
   await click("[data-show]");
@@ -419,7 +420,7 @@ try {
   check(await ev("document.querySelector('[data-part=\"mine\"] .play').textContent.includes('of 16 joined')"), `Show: your board is the one left when time ran out`);
   await ev(`(() => { ${TAP} const t = document.querySelector('[data-part="mine"] [data-c="0"] .pbg'); for (const k of ['pointerdown', 'pointerup']) t.dispatchEvent(new PointerEvent(k, { bubbles: true })); })()`);
   check(await ev("document.querySelector('[data-part=\"mine\"] .h-left').textContent") === "Moves: 0", "Show: taps don't change the boards");
-  check(await ev("[...[...document.querySelectorAll('#stage .row-btns')].at(-1).querySelectorAll('.btn')].map((b) => b.textContent).join('|')") === "Try again|Done", "Show buttons: Try again | Done");
+  check(await ev("[...document.querySelectorAll('#stage .col-btns .btn')].map((b) => b.textContent).join('|')") === "Try again|Done", "Show buttons, one per line: Try again, Done");
   await shot("puzzle-show");
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
@@ -456,8 +457,8 @@ try {
   await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const [i, q] = p.solution[0]; const d = q - p.start[i];
     for (let k = 0; k < ${lim}; k++) drag(i, k % 2 ? -d : d); })()`);
   check(await waitFor("document.querySelector('.result h1')?.textContent === 'Out of moves'", 5000)
-    && await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Show|Try again|Done"
-    && !(await ev("S.puzzles['solved|cars|medium']")), "cars: running out of moves ends it (Show | Try again | Done), not solved");
+    && await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === "Try again|Show|Done"
+    && !(await ev("S.puzzles['solved|cars|medium']")), "cars: running out of moves ends it (Try again, Show, Done), not solved");
   await shot("cars-outofmoves");
   await click("[data-close]");
   await click('[data-tab="play"]');

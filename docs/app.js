@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.7";
+const VERSION = "0.8.8";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -292,7 +292,7 @@ function showResult(body, game, res, { before, after: lvl }, mode, after, played
       <span class="lvl ${!practice && lvl > before ? "up" : !practice && lvl < before ? "down" : ""}">${lvlLine}</span>
       <p class="muted small">${random ? "At the top level, the daily workout plays a random level each day. It doesn't change your level, best score or chart."
         : practice ? "Practice games don't change your level, best score or chart." : "85% or more moves you up a level; under 60% moves you down."}</p>
-      <div class="row-btns">${typeof after.buttons === "function" ? after.buttons({ before, after: lvl }, mode, played) : after.buttons}</div>
+      <div class="col-btns">${typeof after.buttons === "function" ? after.buttons({ before, after: lvl }, mode, played) : after.buttons}</div>
     </div>`;
   after.wire(body, { before, after: lvl }, played);
 }
@@ -347,17 +347,17 @@ function workoutSummary(body, games) {
 function openGame(game, mode) {
   const body = openStage(Games.INFO[game].name);
   const pick = { level: Core.levelOf(S, game) };
-  // Play again | Done, with Done (on the right) turned into "Next level" when the level above
-  // the one just played is open: after a level-up, or after practice below your best.
+  // One per line: Next level (when the level above the one just played is open: after a
+  // level-up, or after practice below your best), Play again, Done.
   const nextOf = (played) => (played < Core.MAX_LEVEL && played + 1 <= Core.topLevel(S, game) ? played + 1 : null);
   const again = (autostart = false) => runGame(body, game, mode, {
     buttons: (change, m, played) => {
       const next = nextOf(played);
-      return `<button class="btn ghost" data-again>Play again</button>${next
-        ? `<button class="btn" data-nextlvl>Next level (${next})</button>` : '<button class="btn" data-close>Done</button>'}`;
+      return `${next ? `<button class="btn" data-nextlvl>Next level (${next})</button>` : ""}
+        <button class="btn ${next ? "ghost" : ""}" data-again>Play again</button><button class="btn ghost" data-close>Done</button>`;
     },
     wire: (b, change, played) => {
-      b.querySelector("[data-close]")?.addEventListener("click", closeStage);
+      b.querySelector("[data-close]").onclick = closeStage;
       b.querySelector("[data-again]").onclick = () => again();
       const nx = b.querySelector("[data-nextlvl]");
       if (nx) nx.onclick = () => { pick.level = nextOf(played); again(true); };
@@ -427,10 +427,10 @@ function startPuzzle(body, kind, tier, daily) {
               <div class="score">${outOfMoves ? `${puzzle.limit} moves` : fmtTime(Puzzles.TIME_LIMITS[kind][tier])}</div>
               <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
               <p class="muted small">${daily ? "Try again: it's the same puzzle all day." : "Try again with a new puzzle."}</p>
-              <div class="row-btns">
+              <div class="col-btns">
+                <button class="btn" data-again>Try again</button>
                 <button class="btn ghost" data-show>Show</button>
-                <button class="btn ghost" data-again>Try again</button>
-                <button class="btn" data-close>Done</button>
+                <button class="btn ghost" data-close>Done</button>
               </div>
             </div>`;
           body.querySelector("[data-close]").onclick = closeStage;
@@ -483,9 +483,9 @@ function showAnswer(body, kind, tier, daily, puzzle, mine) {
     <div class="showpart" data-part="answer"></div>
     <h2 class="showhead">Your board at the end</h2>
     <div class="showpart" data-part="mine"></div>
-    <div class="row-btns">
-      <button class="btn ghost" data-again>Try again</button>
-      <button class="btn" data-close>Done</button>
+    <div class="col-btns">
+      <button class="btn" data-again>Try again</button>
+      <button class="btn ghost" data-close>Done</button>
     </div>`;
   const run = (part, state, label) => Play.puzzles[kind](body.querySelector(`[data-part="${part}"]`), { puzzle, show: { state, label }, done: () => {} });
   const stops = [run("answer", puzzle.solution, "Answer"), run("mine", mine, "Your board")];
