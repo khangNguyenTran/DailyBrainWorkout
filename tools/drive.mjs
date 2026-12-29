@@ -505,7 +505,9 @@ try {
       check(await waitFor("!!document.querySelector('.result')") && await ev("document.querySelector('.result').textContent.includes('Solved with 3 hints')")
         && await ev("S.puzzles['best|grid|easy'] ?? null") === bestBefore, "grid: solving after hints says so and doesn't set a fastest time");
       check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === "Next level (Medium)|Another one|Done"
-        && await ev("getComputedStyle(document.querySelector('.result .col-btns')).flexDirection") === "column", "free puzzle solved: Next level, Another one, Done, one per line");
+        && await ev("getComputedStyle(document.querySelector('.result .col-btns')).flexDirection") === "column"
+        && await ev("(() => { const b = [...document.querySelectorAll('.result .col-btns .btn')].map((x) => x.getBoundingClientRect()); return Math.round(b[1].top - b[0].bottom) === Math.round(b[0].height / 2); })()"),
+        "free puzzle solved: Next level, Another one, Done, one per line, half a button apart");
       await shot("solved-with-hints");
       await click("[data-close]");
       continue;

@@ -471,4 +471,4 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .carlimit { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .glevel small { display: block; font-size: 0.75em; font-weight: 500; color: var(--muted); text-align: right; }
 .randomlvl { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 12px; }
-.col-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.col-btns { display: flex; flex-direction: column; gap: 26px; margin-top: 16px; }  /* half a button (52px) apart */
