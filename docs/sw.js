@@ -1,12 +1,14 @@
 // Offline cache. Bump CACHE whenever any file below changes, so phones pick up the new version.
-const CACHE = "dbw-0.8.8";
+const CACHE = "dbw-0.8.9";
 const FILES = [
   "./", "index.html", "font.css", "OFL.txt", "app.css", "core.js", "games.js", "cars.js", "puzzles.js", "play.js", "app.js",
   "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png",
 ];
 
+// cache: "reload" skips the browser's own HTTP cache, so a new version never keeps a stale
+// file (a stale app.css once kept the old button spacing after an update).
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {

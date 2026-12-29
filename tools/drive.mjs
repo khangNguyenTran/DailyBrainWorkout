@@ -632,6 +632,7 @@ try {
   await waitFor("!!document.querySelector('#view h1')");
   check(await ev("JSON.stringify(S)") === before, "progress survives a reload");
   check(await waitFor("!!navigator.serviceWorker.controller", 5000), "service worker controls the page (offline ready)");
+  check(await ev("caches.match('app.css').then((r) => r.text()).then((t) => t.includes('gap: 26px'))"), "the offline copy has the current app.css");
 
   const errors = cdp.events.filter((e) => e.sessionId === sid && (e.method === "Runtime.exceptionThrown" || (e.method === "Runtime.consoleAPICalled" && e.params.type === "error")));
   errors.forEach((e) => console.log("   ", JSON.stringify(e.params).slice(0, 300)));
