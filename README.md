@@ -89,7 +89,7 @@ From this folder, run `python -m http.server 8000 -d docs` and open `http://loca
 | `docs/play.js` | The game and puzzle screens |
 | `docs/app.js` | Tabs, the workout flow, progress, settings, backup |
 | `docs/sw.js` | Offline cache: **bump `CACHE` on every change** |
-| `tools/make_icons.py` | Draws the icons (needs Pillow) |
+| `tools/make_icons.py`, `tools/icon-source.png` | Makes the icons from the brain-lifting-weights picture (needs Pillow) |
 | `tools/drive.mjs` | Plays everything in headless Edge at iPhone size |
 | `tools/make_cars.mjs` | Makes the Car escape bank on all cores: `node tools/make_cars.mjs 300 [tier ...]` (naming tiers remakes only those, keeping boards that still fit) |
 | `tools/snapshot.py` | Copies the current version into `versions\` (5 newest kept) |
