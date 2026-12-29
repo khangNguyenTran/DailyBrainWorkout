@@ -224,8 +224,8 @@ async function solvePuzzle(kind, tier) {
         `cars: a brick dragged too far stops at the next brick or the edge (${tf})`);
       await click('[data-act="undo"]');
       check(await ev(`document.querySelector('.car[data-k="${k}"]').style.transform`) !== tf, "cars: Undo puts the brick back");
-      check(lim === p.fewest + 15 && await ev("document.querySelector('.hud .h-left').textContent") === `Moves left: ${lim - 2}` && !(await ev("!!document.querySelector('[data-act=\"reset\"]')")),
-        "cars Easy: a move limit too (fewest + 15); Undo counts as a move; no Reset");
+      check(lim === p.fewest + 15 && await ev("document.querySelector('.hud .h-left').textContent") === `Moves left: ${lim}` && !(await ev("!!document.querySelector('[data-act=\"reset\"]')")),
+        "cars Easy: a move limit too (fewest + 15); Undo gives the move back; no Reset");
     }
     await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const pos = p.start.slice(); p.solution.forEach(([i, q]) => { drag(i, q - pos[i]); pos[i] = q; }); })()`);
     const ok = await waitFor("!!document.querySelector('.result')", 5000);

@@ -54,7 +54,7 @@ Every puzzle has a **countdown** set by its difficulty, in both timer styles: Nu
 
 **Hints: 9 a day**, shared by every puzzle (Today and Play). They don't come back until tomorrow. A hint puts one right piece in place and locks it (in Car escape it makes the next move of the shortest way out). Hinted solves count as solved but not as a fastest time.
 
-**Car escape move limit** (a tick box on its start screen and in Settings, on by default): every board must be solved within the fewest moves plus 15 (Easy), 12 (Medium), 8 (Hard) or 3 (Hell). Moves left shows at the top; Undo counts as a move and there's no Reset. Running out ends it like Time's up.
+**Car escape move limit** (a tick box on its start screen and in Settings, on by default): every board must be solved within the fewest moves plus 15 (Easy), 12 (Medium), 8 (Hard) or 3 (Hell). Moves left shows at the top; Undo gives the move back; there's no Reset. Running out ends it like Time's up.
 
 Car escape shows the fewest moves under the board, and Show plays that shortest way out. Its boards come from a bank (300 per tier, 200 for Hell) made ahead of time on the PC (`tools/make_cars.mjs`), because finding hard ones takes seconds each; a day's board is picked from it by the date and is sometimes flipped top to bottom.
 

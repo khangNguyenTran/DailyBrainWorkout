@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.3";
+const VERSION = "0.8.4";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -50,7 +50,7 @@ function setCarLimit(on) {
   try { localStorage.setItem(CARLIMIT_KEY, on ? "on" : "off"); } catch { /* not remembered */ }
 }
 const carLimitBox = () => `<label class="checkrow"><input type="checkbox" data-carlimit ${carLimit ? "checked" : ""}> Move limit</label>`;
-const CARLIMIT_NOTE = "Each board must be solved within a set number of moves: the fewest, plus 15 on Easy, 12 on Medium, 8 on Hard or 3 on Hell. Undo counts as a move.";
+const CARLIMIT_NOTE = "Each board must be solved within a set number of moves: the fewest, plus 15 on Easy, 12 on Medium, 8 on Hard or 3 on Hell. Undo gives the move back.";
 
 const today = () => Core.dateKey();
 const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);

@@ -3,3 +3,5 @@ versions/
 __pycache__/
 *.md
 !README.md
+tools/cars_next.js
+tools/make_cars.log

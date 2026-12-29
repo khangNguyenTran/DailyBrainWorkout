@@ -1009,7 +1009,7 @@
   // --- Car escape ---------------------------------------------------------------------------
   // Drag a brick along its own row or column; it stops at the next brick or the edge and
   // snaps to a cell when let go. Once the red brick reaches the exit it drives out. Grey
-  // blocks never move. opts.moveLimit = the most moves allowed (Undo counts as one), or null.
+  // blocks never move. opts.moveLimit = the most moves allowed (Undo gives one back), or null.
   function carEscape(el, opts) {
     const { puzzle, done } = opts;
     const clock = makeClock();
@@ -1156,7 +1156,7 @@
     play.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act]");
       if (!b || b.disabled || over) return;
-      if (b.dataset.act === "undo" && history.length) { pos = history.pop(); moves++; }
+      if (b.dataset.act === "undo" && history.length) { pos = history.pop(); moves--; }  // Undo gives the move back
       if (b.dataset.act === "reset") { history.length = 0; pos = puzzle.start.slice(); moves = 0; }
       hinted = -1;
       draw();
