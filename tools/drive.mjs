@@ -408,7 +408,7 @@ try {
   check(await waitFor("document.querySelector('.result h1')?.textContent === \"Time's up\"", 15000), "a puzzle that runs out of time shows Time's up");
   await ev("window.__speed = 1");
   check(!(await ev("S.puzzles['solved|pipes|easy']")), "Time's up: not counted as solved");
-  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Done|Show|Try again", "Time's up buttons: Done | Show | Try again");
+  check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Show|Try again|Done", "Time's up buttons: Show | Try again | Done (Done on the right)");
   await shot("puzzle-timeup");
   // Show: the answer, then the player's board as it was when time ran out; no clock, no taps.
   await click("[data-show]");
@@ -419,6 +419,7 @@ try {
   check(await ev("document.querySelector('[data-part=\"mine\"] .play').textContent.includes('of 16 joined')"), `Show: your board is the one left when time ran out`);
   await ev(`(() => { ${TAP} const t = document.querySelector('[data-part="mine"] [data-c="0"] .pbg'); for (const k of ['pointerdown', 'pointerup']) t.dispatchEvent(new PointerEvent(k, { bubbles: true })); })()`);
   check(await ev("document.querySelector('[data-part=\"mine\"] .h-left').textContent") === "Moves: 0", "Show: taps don't change the boards");
+  check(await ev("[...[...document.querySelectorAll('#stage .row-btns')].at(-1).querySelectorAll('.btn')].map((b) => b.textContent).join('|')") === "Try again|Done", "Show buttons: Try again | Done");
   await shot("puzzle-show");
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.pipesvg')") && await ev("document.querySelector('.hud .h-right').textContent") === "2:00 left", "Try again opens the puzzle again, with its clock");
@@ -455,8 +456,8 @@ try {
   await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const [i, q] = p.solution[0]; const d = q - p.start[i];
     for (let k = 0; k < ${lim}; k++) drag(i, k % 2 ? -d : d); })()`);
   check(await waitFor("document.querySelector('.result h1')?.textContent === 'Out of moves'", 5000)
-    && await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Done|Show|Try again"
-    && !(await ev("S.puzzles['solved|cars|medium']")), "cars: running out of moves ends it (Done | Show | Try again), not solved");
+    && await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Show|Try again|Done"
+    && !(await ev("S.puzzles['solved|cars|medium']")), "cars: running out of moves ends it (Show | Try again | Done), not solved");
   await shot("cars-outofmoves");
   await click("[data-close]");
   await click('[data-tab="play"]');
@@ -503,6 +504,7 @@ try {
         p.solution.forEach((v, i) => { const c = q('.cell[data-i="' + i + '"]'); if (c.classList.contains('given') || c.textContent == v) return; c.click(); q('.key[data-v="' + v + '"]').click(); }); })()`);
       check(await waitFor("!!document.querySelector('.result')") && await ev("document.querySelector('.result').textContent.includes('Solved with 3 hints')")
         && await ev("S.puzzles['best|grid|easy'] ?? null") === bestBefore, "grid: solving after hints says so and doesn't set a fastest time");
+      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Another one|Done", "free puzzle solved: Another one | Done");
       await shot("solved-with-hints");
       await click("[data-close]");
       continue;
@@ -559,8 +561,8 @@ try {
       await solvePuzzle(kind, tier);
       if (tier === "hard") check(await ev(`document.querySelector('.hellnote')?.textContent.includes("Today's Hell is now open")`), `${kind}: solving today's Hard says today's Hell is open`);
       const NEXT = { easy: "Medium", medium: "Hard", hard: "Hell", hell: null }[tier];
-      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === (NEXT ? `Done|Next level (${NEXT})` : "Done"),
-        `${kind} ${tier}: daily result is Done${NEXT ? ` | Next level (${NEXT})` : " only, at the top"}`);
+      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === (NEXT ? `Next level (${NEXT})|Done` : "Done"),
+        `${kind} ${tier}: daily result is ${NEXT ? `Next level (${NEXT}) | ` : ""}Done, Done on the right`);
       if (kind === "grid" && tier === "easy") {
         await click("[data-nexttier]");
         check(await waitFor("document.querySelector('#stage .title')?.textContent === 'Number grid · Medium · today' && !!document.querySelector('.board')"), "Next level opens today's Medium");
@@ -583,8 +585,8 @@ try {
   await ev(`(() => { const p = window.__openPuzzle;
     p.mirrorCells.forEach((c, k) => { if (p.start[k] !== p.solution[k]) document.querySelector('[data-m="' + c + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); }); })()`);
   check(await waitFor("!!document.querySelector('.result')"), "free-play light path can be solved");
-  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-close') && b[1].hasAttribute('data-again'); })()"),
-    "free puzzle result: Done on the left, Another one on the right");
+  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-again') && b[1].hasAttribute('data-close'); })()"),
+    "free puzzle result: Another one, then Done on the right");
   await shot("free-puzzle-solved");
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.lightsvg')"), "Another one opens a new puzzle");

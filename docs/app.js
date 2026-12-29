@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.4";
+const VERSION = "0.8.5";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -428,9 +428,9 @@ function startPuzzle(body, kind, tier, daily) {
               <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
               <p class="muted small">${daily ? "Try again: it's the same puzzle all day." : "Try again with a new puzzle."}</p>
               <div class="row-btns">
-                <button class="btn ghost" data-close>Done</button>
                 <button class="btn ghost" data-show>Show</button>
-                <button class="btn" data-again>Try again</button>
+                <button class="btn ghost" data-again>Try again</button>
+                <button class="btn" data-close>Done</button>
               </div>
             </div>`;
           body.querySelector("[data-close]").onclick = closeStage;
@@ -449,7 +449,7 @@ function startPuzzle(body, kind, tier, daily) {
         const best = !hints && (S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey]);
         if (best) S.puzzles[bestKey] = seconds;
         save();
-        // Daily: Done | Next level, the next difficulty of today's puzzle (Hell once today's Hard is solved).
+        // Done is always right-most. Daily: Next level | Done, the next difficulty of today's puzzle (Hell once today's Hard is solved).
         const tiers = todayTiers(kind), nextTier = daily ? tiers[tiers.indexOf(tier) + 1] : null;
         body.innerHTML = `
           <div class="result">
@@ -460,8 +460,8 @@ function startPuzzle(body, kind, tier, daily) {
             ${hellOpens ? `<p class="hellnote">🔥 ${daily ? "Today's Hell" : "Hell"} is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
             <div class="row-btns">
-              <button class="btn ${daily && !nextTier ? "" : "ghost"}" data-close>Done</button>
-              ${daily ? (nextTier ? `<button class="btn" data-nexttier>Next level (${TIER_LABEL[nextTier]})</button>` : "") : '<button class="btn" data-again>Another one</button>'}
+              ${daily ? (nextTier ? `<button class="btn ghost" data-nexttier>Next level (${TIER_LABEL[nextTier]})</button>` : "") : '<button class="btn ghost" data-again>Another one</button>'}
+              <button class="btn" data-close>Done</button>
             </div>
           </div>`;
         body.querySelector("[data-close]").onclick = closeStage;
@@ -482,8 +482,8 @@ function showAnswer(body, kind, tier, daily, puzzle, mine) {
     <h2 class="showhead">Your board at the end</h2>
     <div class="showpart" data-part="mine"></div>
     <div class="row-btns">
-      <button class="btn ghost" data-close>Done</button>
-      <button class="btn" data-again>Try again</button>
+      <button class="btn ghost" data-again>Try again</button>
+      <button class="btn" data-close>Done</button>
     </div>`;
   const run = (part, state, label) => Play.puzzles[kind](body.querySelector(`[data-part="${part}"]`), { puzzle, show: { state, label }, done: () => {} });
   const stops = [run("answer", puzzle.solution, "Answer"), run("mine", mine, "Your board")];
