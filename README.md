@@ -5,7 +5,7 @@ A brain-training web app for the phone. It's a home-screen app like KhangJournal
 ## What's in it
 **Today**
 - **Daily workout**: 5 one-minute games, picked by the date and ordered easiest first. Finishing all 5 counts toward your **day streak**.
-- **Daily puzzles**: 5 puzzles × Easy / Medium / Hard (and Hell). After a solve: **Next level | Done**; Next level opens the next difficulty of that day's puzzle. Done is always the right-most button. They're the same for everyone on the same day and new each day. Your time shows on the button.
+- **Daily puzzles**: 5 puzzles × Easy / Medium / Hard (and Hell). After a solve the buttons are one per line: **Next level** (the next difficulty), **Another one** (Play only), **Done**. They're the same for everyone on the same day and new each day. Your time shows on the button.
 
 **Play**: practise any game or puzzle, any time.
 

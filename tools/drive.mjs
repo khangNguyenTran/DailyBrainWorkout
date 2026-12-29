@@ -504,7 +504,8 @@ try {
         p.solution.forEach((v, i) => { const c = q('.cell[data-i="' + i + '"]'); if (c.classList.contains('given') || c.textContent == v) return; c.click(); q('.key[data-v="' + v + '"]').click(); }); })()`);
       check(await waitFor("!!document.querySelector('.result')") && await ev("document.querySelector('.result').textContent.includes('Solved with 3 hints')")
         && await ev("S.puzzles['best|grid|easy'] ?? null") === bestBefore, "grid: solving after hints says so and doesn't set a fastest time");
-      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === "Another one|Done", "free puzzle solved: Another one | Done");
+      check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === "Next level (Medium)|Another one|Done"
+        && await ev("getComputedStyle(document.querySelector('.result .col-btns')).flexDirection") === "column", "free puzzle solved: Next level, Another one, Done, one per line");
       await shot("solved-with-hints");
       await click("[data-close]");
       continue;
@@ -561,8 +562,8 @@ try {
       await solvePuzzle(kind, tier);
       if (tier === "hard") check(await ev(`document.querySelector('.hellnote')?.textContent.includes("Today's Hell is now open")`), `${kind}: solving today's Hard says today's Hell is open`);
       const NEXT = { easy: "Medium", medium: "Hard", hard: "Hell", hell: null }[tier];
-      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === (NEXT ? `Next level (${NEXT})|Done` : "Done"),
-        `${kind} ${tier}: daily result is ${NEXT ? `Next level (${NEXT}) | ` : ""}Done, Done on the right`);
+      check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')") === (NEXT ? `Next level (${NEXT})|Done` : "Done"),
+        `${kind} ${tier}: daily result buttons, one per line: ${NEXT ? `Next level (${NEXT}), ` : ""}Done`);
       if (kind === "grid" && tier === "easy") {
         await click("[data-nexttier]");
         check(await waitFor("document.querySelector('#stage .title')?.textContent === 'Number grid · Medium · today' && !!document.querySelector('.board')"), "Next level opens today's Medium");
@@ -585,8 +586,9 @@ try {
   await ev(`(() => { const p = window.__openPuzzle;
     p.mirrorCells.forEach((c, k) => { if (p.start[k] !== p.solution[k]) document.querySelector('[data-m="' + c + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); }); })()`);
   check(await waitFor("!!document.querySelector('.result')"), "free-play light path can be solved");
-  check(await ev("(() => { const b = [...document.querySelectorAll('.result .row-btns .btn')]; return b.length === 2 && b[0].hasAttribute('data-again') && b[1].hasAttribute('data-close'); })()"),
-    "free puzzle result: Another one, then Done on the right");
+  const freeBtns = await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')");
+  check(/^Next level \((Medium|Hard|Hell)\)\|Another one\|Done$/.test(freeBtns) || freeBtns === "Another one|Done",
+    "free puzzle result: Next level (when there is one), Another one, Done");
   await shot("free-puzzle-solved");
   await click("[data-again]");
   check(await waitFor("!!document.querySelector('.lightsvg')"), "Another one opens a new puzzle");

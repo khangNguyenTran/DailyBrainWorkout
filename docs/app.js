@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.5";
+const VERSION = "0.8.6";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -449,8 +449,9 @@ function startPuzzle(body, kind, tier, daily) {
         const best = !hints && (S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey]);
         if (best) S.puzzles[bestKey] = seconds;
         save();
-        // Done is always right-most. Daily: Next level | Done, the next difficulty of today's puzzle (Hell once today's Hard is solved).
-        const tiers = todayTiers(kind), nextTier = daily ? tiers[tiers.indexOf(tier) + 1] : null;
+        // Buttons one per line: Next level (the next difficulty: today's in daily, with Hell once
+        // today's Hard is solved; a new one in Play), Another one (Play only), Done.
+        const tiers = daily ? todayTiers(kind) : tiersOf(kind), nextTier = tiers[tiers.indexOf(tier) + 1];
         body.innerHTML = `
           <div class="result">
             <h1>Solved!</h1>
@@ -459,14 +460,15 @@ function startPuzzle(body, kind, tier, daily) {
             ${hints ? `<p class="muted">Solved with ${hints} ${hints === 1 ? "hint" : "hints"} · hinted solves don't count for your fastest time</p>` : ""}
             ${hellOpens ? `<p class="hellnote">🔥 ${daily ? "Today's Hell" : "Hell"} is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
-            <div class="row-btns">
-              ${daily ? (nextTier ? `<button class="btn ghost" data-nexttier>Next level (${TIER_LABEL[nextTier]})</button>` : "") : '<button class="btn ghost" data-again>Another one</button>'}
-              <button class="btn" data-close>Done</button>
+            <div class="col-btns">
+              ${nextTier ? `<button class="btn" data-nexttier>Next level (${TIER_LABEL[nextTier]})</button>` : ""}
+              ${daily ? "" : `<button class="btn ${nextTier ? "ghost" : ""}" data-again>Another one</button>`}
+              <button class="btn ${nextTier || !daily ? "ghost" : ""}" data-close>Done</button>
             </div>
           </div>`;
         body.querySelector("[data-close]").onclick = closeStage;
         const nextBtn = body.querySelector("[data-nexttier]");
-        if (nextBtn) nextBtn.onclick = () => startPuzzle(body, kind, nextTier, true);
+        if (nextBtn) nextBtn.onclick = () => startPuzzle(body, kind, nextTier, daily);
         const again = body.querySelector("[data-again]");
         if (again) again.onclick = () => startPuzzle(body, kind, tier, false);
       },
