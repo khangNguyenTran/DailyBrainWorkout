@@ -629,7 +629,7 @@
   // move limit is on (null = no limit); polish = extra rounds spent looking for a board with
   // more positions to get lost in, once it's hard enough.
   const CAR_SPECS = {
-    easy: { n: 6, cars: [9, 11], blocks: [0, 0], moves: [10, 16], slack: null, polish: 0 },
+    easy: { n: 6, cars: [9, 11], blocks: [0, 0], moves: [10, 16], slack: 15, polish: 0 },
     medium: { n: 6, cars: [11, 13], blocks: [0, 0], moves: [18, 28], slack: 12, polish: 0 },
     hard: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [30, 37], slack: 8, polish: 0 },
     hell: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [38, 60], slack: 3, polish: 0 },

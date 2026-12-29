@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.8.2";
+const VERSION = "0.8.3";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -42,7 +42,7 @@ function timerText(game) {
   return info.seconds ? `${info.seconds} seconds` : "a countdown for the whole run";
 }
 
-// Car escape's move limit (Medium and up): on unless turned off. Also a setting for this phone.
+// Car escape's move limit (every difficulty): on unless turned off. Also a setting for this phone.
 const CARLIMIT_KEY = "dbw-carlimit";
 let carLimit = (() => { try { return localStorage.getItem(CARLIMIT_KEY) !== "off"; } catch { return true; } })();
 function setCarLimit(on) {
@@ -50,7 +50,7 @@ function setCarLimit(on) {
   try { localStorage.setItem(CARLIMIT_KEY, on ? "on" : "off"); } catch { /* not remembered */ }
 }
 const carLimitBox = () => `<label class="checkrow"><input type="checkbox" data-carlimit ${carLimit ? "checked" : ""}> Move limit</label>`;
-const CARLIMIT_NOTE = "Medium, Hard and Hell must be solved within a set number of moves (the fewest, plus 12, 8 or 3). Undo counts as a move.";
+const CARLIMIT_NOTE = "Each board must be solved within a set number of moves: the fewest, plus 15 on Easy, 12 on Medium, 8 on Hard or 3 on Hell. Undo counts as a move.";
 
 const today = () => Core.dateKey();
 const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);
@@ -449,6 +449,8 @@ function startPuzzle(body, kind, tier, daily) {
         const best = !hints && (S.puzzles[bestKey] == null || seconds < S.puzzles[bestKey]);
         if (best) S.puzzles[bestKey] = seconds;
         save();
+        // Daily: Done | Next level, the next difficulty of today's puzzle (Hell once today's Hard is solved).
+        const tiers = todayTiers(kind), nextTier = daily ? tiers[tiers.indexOf(tier) + 1] : null;
         body.innerHTML = `
           <div class="result">
             <h1>Solved!</h1>
@@ -458,11 +460,13 @@ function startPuzzle(body, kind, tier, daily) {
             ${hellOpens ? `<p class="hellnote">🔥 ${daily ? "Today's Hell" : "Hell"} is now open for ${k.name}.</p>` : ""}
             <p class="muted">${k.name} · ${TIER_LABEL[tier]}</p>
             <div class="row-btns">
-              <button class="btn ${daily ? "" : "ghost"}" data-close>Done</button>
-              ${daily ? "" : '<button class="btn" data-again>Another one</button>'}
+              <button class="btn ${daily && !nextTier ? "" : "ghost"}" data-close>Done</button>
+              ${daily ? (nextTier ? `<button class="btn" data-nexttier>Next level (${TIER_LABEL[nextTier]})</button>` : "") : '<button class="btn" data-again>Another one</button>'}
             </div>
           </div>`;
         body.querySelector("[data-close]").onclick = closeStage;
+        const nextBtn = body.querySelector("[data-nexttier]");
+        if (nextBtn) nextBtn.onclick = () => startPuzzle(body, kind, nextTier, true);
         const again = body.querySelector("[data-again]");
         if (again) again.onclick = () => startPuzzle(body, kind, tier, false);
       },

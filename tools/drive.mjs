@@ -214,18 +214,18 @@ async function solvePuzzle(kind, tier) {
     if (tier === "easy") {
       // A brick dragged too far stops at the next brick (or the edge).
       const k = p.solution[0][0], car = p.cars[k];
-      const lim = await ev(`(() => { const p = window.__openPuzzle, n = p.n, occ = new Set(); p.cars.forEach((c, j) => { if (j !== ${k}) Puzzles.carCells(c, p.start[j], n).forEach((x) => occ.add(x)); });
+      const free = await ev(`(() => { const p = window.__openPuzzle, n = p.n, occ = new Set(); p.cars.forEach((c, j) => { if (j !== ${k}) Puzzles.carCells(c, p.start[j], n).forEach((x) => occ.add(x)); });
         const c = p.cars[${k}], at = (q) => (c.h ? c.r * n + q : q * n + c.c); let hi = p.start[${k}]; while (hi + c.len < n && !occ.has(at(hi + c.len))) hi++; let lo = p.start[${k}]; while (lo > 0 && !occ.has(at(lo - 1))) lo--; return [lo, hi]; })()`);
       const dir = p.solution[0][1] > p.start[k] ? 1 : -1;
       await ev(`(() => { ${DRAG} drag(${k}, ${dir * 9}); })()`);
       const tf = await ev(`document.querySelector('.car[data-k="${k}"]').style.transform`);
       const nums = tf.match(/-?[\d.]+/g).map(Number);
-      check((car.h ? nums[0] : nums[1]) === (dir > 0 ? lim[1] : lim[0]) * 60 && await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 1",
+      check((car.h ? nums[0] : nums[1]) === (dir > 0 ? free[1] : free[0]) * 60 && await ev("document.querySelector('.hud .h-left').textContent") === `Moves left: ${lim - 1}`,
         `cars: a brick dragged too far stops at the next brick or the edge (${tf})`);
       await click('[data-act="undo"]');
       check(await ev(`document.querySelector('.car[data-k="${k}"]').style.transform`) !== tf, "cars: Undo puts the brick back");
-      await click('[data-act="reset"]');
-      check(await ev("document.querySelector('.hud .h-left').textContent") === "Moves: 0", "cars: Reset starts over");
+      check(lim === p.fewest + 15 && await ev("document.querySelector('.hud .h-left').textContent") === `Moves left: ${lim - 2}` && !(await ev("!!document.querySelector('[data-act=\"reset\"]')")),
+        "cars Easy: a move limit too (fewest + 15); Undo counts as a move; no Reset");
     }
     await ev(`(() => { ${DRAG} const p = window.__openPuzzle; const pos = p.start.slice(); p.solution.forEach(([i, q]) => { drag(i, q - pos[i]); pos[i] = q; }); })()`);
     const ok = await waitFor("!!document.querySelector('.result')", 5000);
@@ -558,6 +558,15 @@ try {
       await click(`[data-daily="${kind}"][data-tier="${tier}"]`);
       await solvePuzzle(kind, tier);
       if (tier === "hard") check(await ev(`document.querySelector('.hellnote')?.textContent.includes("Today's Hell is now open")`), `${kind}: solving today's Hard says today's Hell is open`);
+      const NEXT = { easy: "Medium", medium: "Hard", hard: "Hell", hell: null }[tier];
+      check(await ev("[...document.querySelectorAll('.result .row-btns .btn')].map((b) => b.textContent).join('|')") === (NEXT ? `Done|Next level (${NEXT})` : "Done"),
+        `${kind} ${tier}: daily result is Done${NEXT ? ` | Next level (${NEXT})` : " only, at the top"}`);
+      if (kind === "grid" && tier === "easy") {
+        await click("[data-nexttier]");
+        check(await waitFor("document.querySelector('#stage .title')?.textContent === 'Number grid · Medium · today' && !!document.querySelector('.board')"), "Next level opens today's Medium");
+        await click(".quit");
+        continue;
+      }
       await click("[data-close]");
     }
   }
