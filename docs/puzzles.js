@@ -631,8 +631,8 @@
   const CAR_SPECS = {
     easy: { n: 6, cars: [9, 11], blocks: [0, 0], moves: [10, 16], slack: 15, polish: 0 },
     medium: { n: 6, cars: [11, 13], blocks: [0, 0], moves: [18, 28], slack: 12, polish: 0 },
-    hard: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [30, 37], slack: 8, polish: 0 },
-    hell: { n: 6, cars: [12, 14], blocks: [0, 0], moves: [38, 60], slack: 3, polish: 0 },
+    hard: { n: 7, cars: [14, 18], blocks: [1, 1], moves: [30, 37], slack: 8, polish: 30 },
+    hell: { n: 8, cars: [16, 18], blocks: [2, 3], moves: [38, 60], slack: 3, polish: 30 },
   };
   const exitRowOf = (n) => Math.floor((n - 1) / 2);
   const carCells = (car, p, n) => Array.from({ length: car.len }, (_, k) => (car.h ? car.r * n + p + k : (p + k) * n + car.c));
@@ -664,30 +664,40 @@
     };
   };
 
-  // The shortest list of moves from `pos` that frees the red brick, or null.
+  // The shortest list of moves from `pos` that frees the red brick, or null. A search outward
+  // from `pos`; positions are numbers, kept in flat arrays with the move that reached them,
+  // and the board is rebuilt in one reused array for each (fast enough for a phone on 8×8).
   function solveCars(board, pos, limit = 400000) {
-    const { key, W } = keyer(board);
-    const goal = board.n - board.cars[0].len;
-    const from = new Map([[key(pos), null]]);
-    let frontier = [pos];
-    while (frontier.length && from.size < limit) {
-      const next = [];
-      for (const cur of frontier) {
-        const k0 = key(cur);
-        if (cur[0] === goal) {
-          const path = [];
-          for (let k = k0; from.get(k); k = from.get(k)[0]) path.unshift(from.get(k)[1]);
-          return path;
-        }
-        for (const [i, q] of carMoves(board, cur)) {
-          const k = k0 + (q - cur[i]) * W[i];
-          if (from.has(k)) continue;
-          from.set(k, [k0, [i, q]]);
-          const nx = cur.slice(); nx[i] = q;
-          next.push(nx);
-        }
+    const { n, cars, blocks = [] } = board;
+    const { W, B, key } = keyer(board);
+    const m = cars.length, goal = n - cars[0].len;
+    const fixed = cars.map((car) => (car.h ? car.r * n : car.c)), step = cars.map((car) => (car.h ? 1 : n));
+    const lens = cars.map((car) => car.len);
+    const occ = new Int8Array(n * n), base = new Int8Array(n * n);
+    blocks.forEach((x) => { base[x] = 1; });
+    const keys = [key(pos)], parent = [-1], moveCar = [-1], moveTo = [-1];
+    const seen = new Set(keys);
+    const p = new Int8Array(m);
+    for (let s = 0; s < keys.length && keys.length < limit; s++) {
+      const k0 = keys[s];
+      if (k0 % B === goal) {
+        const path = [];
+        for (let t = s; parent[t] >= 0; t = parent[t]) path.push([moveCar[t], moveTo[t]]);
+        return path.reverse();
       }
-      frontier = next;
+      for (let i = 0; i < m; i++) p[i] = Math.floor(k0 / W[i]) % B;
+      occ.set(base);
+      for (let i = 0; i < m; i++) for (let j = 0, x = fixed[i] + p[i] * step[i]; j < lens[i]; j++, x += step[i]) occ[x] = 1;
+      for (let i = 0; i < m; i++) {
+        const at = p[i], f = fixed[i], st = step[i], L = lens[i];
+        const add = (q) => {
+          const k = k0 + (q - at) * W[i];
+          if (seen.has(k)) return;
+          seen.add(k); keys.push(k); parent.push(s); moveCar.push(i); moveTo.push(q);
+        };
+        for (let q = at - 1; q >= 0 && !occ[f + q * st]; q--) add(q);
+        for (let q = at + L; q < n && !occ[f + q * st]; q++) add(q - L + 1);
+      }
     }
     return null;
   }
@@ -840,13 +850,14 @@
   function makeCars(tier, rng) {
     let { n, cars, blocks } = decodeCars(rng.pick(CAR_BANK[tier]));
     let exitRow = exitRowOf(n);
-    if (rng.int(0, 1)) {
+    const flipped = rng.int(0, 1) === 1;  // on a 7×7 lot the exit row is the middle one either way
+    if (flipped) {
       cars = cars.map((car) => ({ ...car, r: car.h ? n - 1 - car.r : n - car.r - car.len }));
       blocks = blocks.map((x) => (n - 1 - Math.floor(x / n)) * n + (x % n));
       exitRow = n - 1 - exitRow;
     }
     const start = cars.map((car) => (car.h ? car.c : car.r));
-    const puzzle = { kind: "cars", tier, n, exitRow, cars, blocks, start };
+    const puzzle = { kind: "cars", tier, n, exitRow, cars, blocks, start, flipped };
     puzzle.solution = solveCars(puzzle, start);
     const { slack } = CAR_SPECS[tier];
     puzzle.limit = slack == null ? null : puzzle.solution.length + slack;

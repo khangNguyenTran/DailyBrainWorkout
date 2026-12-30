@@ -170,7 +170,7 @@ test("who has what: one sentence per person, every clue shown once", () => {
 for (const tier of P.TIERS) {
   test(`car escape (${tier}): bank boards are sound and need the tier's moves`, () => {
     const bank = P.CAR_BANK[tier];
-    assert.ok(bank.length >= (tier === "hell" ? 30 : 300), `${bank.length} boards`);
+    assert.ok(bank.length >= (tier === "hard" || tier === "hell" ? 150 : 300), `${bank.length} boards`);
     assert.strictEqual(new Set(bank).size, bank.length, "no repeats");
     const spec = P.CAR_SPECS[tier];
     for (const code of bank) {
@@ -205,7 +205,8 @@ for (const tier of P.TIERS) {
     for (let s = 0; s < SEEDS; s++) {
       const [p, ms] = timed(() => P.makeCars(tier, C.makeRng(`c:${tier}:${s}`)));
       slowest = Math.max(slowest, ms);
-      if (p.exitRow !== P.exitRowOf(p.n)) flipped++;
+      if (p.flipped) flipped++;
+      assert.strictEqual(p.exitRow, p.flipped ? p.n - 1 - P.exitRowOf(p.n) : P.exitRowOf(p.n));
       assert.strictEqual(p.cars[0].r, p.exitRow);
       assert.ok(!P.carsSolved(p, p.start));
       let pos = p.start.slice();

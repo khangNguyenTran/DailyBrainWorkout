@@ -48,7 +48,7 @@ Pick the style on any game's start screen or in Settings (remembered on this pho
 | Light path: flip mirrors so the beam lights every star and reaches the exit (an arrow a second rides the beam to show its direction) | 8×8, 10 mirrors | 10×10, 16 mirrors | 15×15, 28 mirrors | 15×15, 32 mirrors, 7 stars |
 | Who has what: work out who has which item from the clues (clues about one person are one sentence) | 3 people × 2 facts | 4 × 2 | 4 × 3 | 4 × 4 |
 | Pipe link: turn tiles so every pipe joins one network from the water source, no open ends (tap = turn, hold or Lock = lock; blue = joined) | 4×4 | 6×6 | 7×7, pipes wrap around the edges | 9×9, wrapping |
-| Car escape: drag the bricks along their row or column so the red brick can drive out the exit on the right (6×6) | 10–16 moves at fewest | 18–28 | 30–37 | 38 or more |
+| Car escape: drag the bricks along their row or column so the red brick can drive out the exit on the right; grey blocks never move | 6×6, 10–16 moves at fewest | 6×6, 18–28 | 7×7 with 1 block, 30–37 | 8×8 with 2–3 blocks, 38 or more |
 
 Every puzzle has a **countdown** set by its difficulty, in both timer styles: Number grid 5 / 10 / 30 / 60 min, Light path 3 / 6 / 12 / 15 min, Who has what 3 / 6 / 10 / 15 min, Pipe link 2 / 5 / 10 / 15 min, Car escape 3 / 6 / 10 / 15 min (Easy / Medium / Hard / Hell). When it runs out, the result shows Time's up with Try again, Show and Done (one per line) (Show displays the solved puzzle, with your own board from when time ran out under it), and the puzzle doesn't count as solved.
 
@@ -56,7 +56,7 @@ Every puzzle has a **countdown** set by its difficulty, in both timer styles: Nu
 
 **Car escape move limit** (a tick box on its start screen and in Settings, on by default): every board must be solved within the fewest moves plus 15 (Easy), 12 (Medium), 8 (Hard) or 3 (Hell). Moves left shows at the top; Undo gives the move back; there's no Reset. Running out ends it like Time's up.
 
-Car escape shows the fewest moves under the board, and Show plays that shortest way out. Its boards come from a bank (300 per tier, 200 for Hell) made ahead of time on the PC (`tools/make_cars.mjs`), because finding hard ones takes seconds each; a day's board is picked from it by the date and is sometimes flipped top to bottom.
+Car escape shows the fewest moves under the board, and Show plays that shortest way out. Its boards come from a bank (300 each for Easy and Medium, 150 each for Hard and Hell) made ahead of time on the PC (`tools/make_cars.mjs`), because finding hard ones takes seconds each; a day's board is picked from it by the date and is sometimes flipped top to bottom.
 
 Every other puzzle has **exactly one answer**. A solver checks this when the puzzle is made, and the tests check it over hundreds of puzzles. Number grids can always be finished with forced moves (a cell with only one possible number, or a number with only one place in its row, column or box); Hard and Hell are long because of their size.
 
