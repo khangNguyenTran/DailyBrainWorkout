@@ -41,3 +41,17 @@ test("Go!: a lower time is a better best, in play and in a backup merge", () => 
   assert.strictEqual(m.best.go, 240);
   assert.strictEqual(m.best.maths, 50);
 });
+
+test("Jump: faster and tighter at higher levels, every lane gap passable, accuracy vs the level target", () => {
+  const a = X.jumpParams(1), b = X.jumpParams(10);
+  assert.ok(b.speed > a.speed && b.gapMax < a.gapMax && b.target > a.target);
+  assert.strictEqual(X.jumpParams(4).wideChance, 0);
+  assert.ok(X.jumpParams(5).wideChance > 0);
+  const rng = C.makeRng("gaps");
+  for (let l = 1; l <= 10; l++) for (let k = 0; k < 200; k++) {
+    const g = X.jumpGap(l, rng);
+    assert.ok(g >= X.JUMP_TIME + 0.35 && g <= X.jumpParams(l).gapMax + 1e-9, `level ${l}: ${g}`);
+  }
+  assert.strictEqual(X.jumpAccuracy(9, 1), 0.5);
+  assert.strictEqual(X.jumpAccuracy(100, 1), 1);
+});

@@ -19,8 +19,9 @@ A brain-training web app for the phone. It's a home-screen app like KhangJournal
 | Game | What you do | Gets harder by |
 |---|---|---|
 | Go! | Tap the panel the moment it turns green; 10 tries, scored by your middle time in ms (lower is better). Tapping before green, or under 100 ms (a guess), is a false start | Longer, less predictable waits; from level 4 fake yellow/blue flashes; a faster time counts as good (500 ms at level 1 down to 338 ms at level 10) |
+| Jump | Two runners, one in each half of the screen: tap a half to make its runner jump the blocks (two thumbs work). One hit ends the round; score = blocks cleared | Faster start and more speed-up, blocks closer together, wide blocks from level 5; level-up target 15 + 3 × level blocks |
 
-Their levels move like the other games (85% good tries or more: up; under 60%: down). Rounds end by themselves, so the timer setting doesn't apply. Jump, Crossing and Dodge are coming.
+Their levels move like the other games: 85% or more of the target (good tries in Go!, blocks in Jump) moves you up, under 60% down. Rounds end by themselves, so the timer setting doesn't apply. Crossing and Dodge are coming.
 
 ### Games (levels 1–10, easy to hard)
 | Game | What you do | Gets harder by |

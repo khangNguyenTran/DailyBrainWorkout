@@ -390,6 +390,34 @@ try {
   check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')").then((t) => /^(Play again|Next level \(\d+\))\|Done$/.test(t)), "Go!: Play again (or Next level), Done");
   await shot("reflex-go-result");
   await click("[data-close]");
+  // Jump: a robot jumps each lane at the right moment (both lanes, real pointer events), then
+  // stops, so a block ends the round.
+  await click('[data-tab="play"]');
+  await click('[data-reflex="jump"]');
+  await click("[data-go]");
+  await waitFor("!!document.querySelector('.jumpcv')");
+  await shot("reflex-jump-ready");
+  await ev(`(() => { const cv = document.querySelector('.jumpcv'), r = cv.getBoundingClientRect();
+    window.__jumps = 0; window.__bot = true;
+    const tap = (lane) => cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height * (lane ? 0.75 : 0.25) }));
+    tap(0);  // start
+    window.__jumpWatch = (st) => { if (!window.__bot) return; st.lanes.forEach((ln, i) => {
+      if (ln.air >= 0) return;
+      const b = ln.blocks.find((b) => b.x + b.w > st.RX); if (!b) return;
+      const mid = ((b.x + 4 - (st.RX + st.RUN)) + (b.x + b.w - 4 - st.RX)) / 2 / st.speed;
+      if (mid <= 0.3) { tap(i); window.__jumps++; } }); }; })()`);
+  await ev("window.__speed = 2");
+  check(await waitFor("Number(document.querySelector('.hud .h-left').textContent.split(': ')[1]) >= 12", 60000), "Jump: the runners clear blocks in both lanes");
+  await shot("reflex-jump-run");
+  await ev("window.__bot = false");
+  check(await waitFor("!!document.querySelector('.result')", 30000), "Jump: a hit ends the round");
+  await ev("window.__speed = 1; window.__jumpWatch = null");
+  const jr = await ev("S.results.at(-1)");
+  check(jr.game === "jump" && jr.score >= 12 && await ev("document.querySelector('.result .score').textContent") === String(jr.score) && await ev("S.best.jump") === jr.score,
+    `Jump: score is blocks cleared (${jr.score}), saved as best`);
+  await shot("reflex-jump-result");
+  await click("[data-close]");
+
   // The daily reflex card on Today: played from there, it's ticked for today.
   await click('[data-tab="today"]');
   check(!(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')")), "Today: Daily reflex card, Go! not ticked yet (Play doesn't count)");
