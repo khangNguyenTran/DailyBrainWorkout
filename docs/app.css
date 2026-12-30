@@ -472,3 +472,18 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 .glevel small { display: block; font-size: 0.75em; font-weight: 500; color: var(--muted); text-align: right; }
 .randomlvl { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 12px; }
 .col-btns { display: flex; flex-direction: column; gap: 26px; margin-top: 16px; }  /* half a button (52px) apart */
+
+/* Reflex: Go! */
+.gopad { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; height: min(60vh, 460px);
+  margin: 8px 0 12px; border: 0; border-radius: 22px; color: #fff; font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.gopad b { font-size: 34px; }
+.gopad small { font-size: 16px; opacity: 0.9; }
+.gopad.wait { background: #5d6b7a; }
+.gopad.go { background: #22a35a; }
+.gopad.fake-a { background: #e0a100; }
+.gopad.fake-b { background: #3b7fd9; }
+.gopad.good { background: #1d7f47; }
+.gopad.slow { background: #7a8a3c; }
+.gopad.bad { background: #c0392b; }
+.rowbtn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sechead { margin: 22px 4px 8px; }

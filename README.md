@@ -7,11 +7,20 @@ A brain-training web app for the phone. It's a home-screen app like KhangJournal
 - **Daily workout**: 5 one-minute games, picked by the date and ordered easiest first. Finishing all 5 counts toward your **day streak**.
 - **Daily puzzles**: 5 puzzles × Easy / Medium / Hard (and Hell). After a solve the buttons are one per line: **Next level** (the next difficulty), **Another one** (Play only), **Done**. They're the same for everyone on the same day and new each day. Your time shows on the button.
 
-**Play**: practise any game or puzzle, any time.
+**Play**: practise any game, reflex game or puzzle, any time.
+
+**Daily reflex** (on Today, optional): one go at each reflex game. It doesn't count for the streak.
 
 **Progress**: day streak, best streak, a level chart for each game, best scores, and puzzles solved with your fastest times.
 
 **Settings**: timer style, Car escape's move limit, save a backup, restore one, reset.
+
+### Reflex games (their own group, not in the daily workout)
+| Game | What you do | Gets harder by |
+|---|---|---|
+| Go! | Tap the panel the moment it turns green; 10 tries, scored by your middle time in ms (lower is better). Tapping before green, or under 100 ms (a guess), is a false start | Longer, less predictable waits; from level 4 fake yellow/blue flashes; a faster time counts as good (500 ms at level 1 down to 338 ms at level 10) |
+
+Their levels move like the other games (85% good tries or more: up; under 60%: down). Rounds end by themselves, so the timer setting doesn't apply. Jump, Crossing and Dodge are coming.
 
 ### Games (levels 1–10, easy to hard)
 | Game | What you do | Gets harder by |
@@ -84,6 +93,7 @@ From this folder, run `python -m http.server 8000 -d docs` and open `http://loca
 | `screenshots/compare.html` | Before/after screenshots of each redesign |
 | `docs/core.js` | Seeded random numbers, dates, levels, streaks, saved data, backup merge |
 | `docs/games.js` | Question makers for the 7 games, all levels |
+| `docs/reflex.js` | The reflex games: their rules and screens |
 | `docs/puzzles.js` | The puzzle makers and their solvers |
 | `docs/cars.js` | The Car escape board bank (made by `tools/make_cars.mjs`; don't edit by hand) |
 | `docs/play.js` | The game and puzzle screens |
@@ -97,7 +107,7 @@ From this folder, run `python -m http.server 8000 -d docs` and open `http://loca
 Every random choice comes from a generator seeded with the date (and the game or puzzle), so a day's workout and puzzles are fixed. Free play seeds from the clock.
 
 ## Tests
-- `node --test tests/core.test.js`, then the same for `tests/games.test.js` and `tests/puzzles.test.js`. Give one file at a time: a folder argument fails on Node 24. They cover:
+- `node --test tests/core.test.js`, then the same for `tests/games.test.js`, `tests/puzzles.test.js` and `tests/reflex.test.js`. Give one file at a time: a folder argument fails on Node 24. They cover:
   - seeded random numbers, dates, levels, streaks and backup merge;
   - every game at every level: answers correct, choices distinct, number targets solvable;
   - every puzzle tier: exactly one answer, no wasted clues, fast enough for a phone.

@@ -151,6 +151,9 @@
     return Math.min(MAX_LEVEL, top);
   }
 
+  // Games where a lower score is better (Go!'s score is a reaction time in ms).
+  const LOW_BEST = new Set(["go"]);
+
   // At the top level, the daily workout plays a game at a random level instead (the same all
   // day). Returns {level, random}.
   function workoutLevel(state, game, date) {
@@ -169,7 +172,8 @@
     const after = practice ? before : nextLevel(before, accuracy);
     state.levels[game] = after;
     state.results.push({ date, game, level: practice ? level : before, score, accuracy: Math.round(accuracy * 100) / 100, mode, ...(random ? { random } : {}) });
-    if (!practice && !(state.best[game] >= score)) state.best[game] = score;
+    const better = LOW_BEST.has(game) ? !(state.best[game] <= score) : !(state.best[game] >= score);
+    if (!practice && better) state.best[game] = score;
     return { before, after };
   }
 
@@ -190,7 +194,7 @@
     out.levels = { ...s.levels };
     for (const [g, l] of Object.entries(t.levels)) out.levels[g] = Math.max(out.levels[g] || 0, l);
     out.best = { ...s.best };
-    for (const [g, v] of Object.entries(t.best)) out.best[g] = Math.max(out.best[g] ?? -Infinity, v);
+    for (const [g, v] of Object.entries(t.best)) out.best[g] = LOW_BEST.has(g) ? Math.min(out.best[g] ?? Infinity, v) : Math.max(out.best[g] ?? -Infinity, v);
     out.workouts = { ...s.workouts, ...t.workouts };
     // Puzzle keys: "solved|kind|tier" and "hints|date" are counts (keep the higher); the rest are
     // seconds (keep the faster).
@@ -239,7 +243,7 @@
     MIN_LEVEL, MAX_LEVEL, UP_AT, DOWN_BELOW, nextLevel,
     WORKOUT_ORDER, WORKOUT_SIZE, dailyGames,
     streak, bestStreak,
-    SCHEMA, emptyState, normalize, levelOf, topLevel, workoutLevel, recordResult, levelHistory, merge,
+    SCHEMA, emptyState, normalize, levelOf, topLevel, workoutLevel, LOW_BEST, recordResult, levelHistory, merge,
   };
   if (typeof module !== "undefined") module.exports = api;
   else root.Core = api;

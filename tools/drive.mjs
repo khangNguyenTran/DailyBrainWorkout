@@ -360,6 +360,57 @@ try {
   check(await waitFor("document.querySelector('.lv-now')?.textContent === 'Level 2'"), "Play again keeps the picked level");
   await click(".quit");
 
+  // Reflex: Go! from Play. One false start, then tap on every green; no timer switch here.
+  await click('[data-tab="play"]');
+  check(await ev("!!document.querySelector('[data-reflex=\"go\"]')") && !(await ev("Core.WORKOUT_ORDER.includes('go')")), "Play has a Reflex section with Go! (not in the workout)");
+  await click('[data-reflex="go"]');
+  await waitFor("!!document.querySelector('[data-go]')");
+  check(!(await ev("!!document.querySelector('.timerpick')")), "Go!: no timer switch on its start screen");
+  await click("[data-go]");
+  await waitFor("!!document.querySelector('.gopad')");
+  const padTap = "document.querySelector('.gopad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))";
+  await ev(padTap);  // Tap to start
+  await waitFor("document.querySelector('.gopad').classList.contains('wait') && document.querySelector('.gopad b').textContent.startsWith('Wait')");
+  await ev(padTap);  // too soon
+  check(await waitFor("document.querySelector('.gopad b').textContent === 'Too soon!'"), "Go!: tapping before green is a false start");
+  await ev("window.__speed = 4");
+  for (let k = 1; k < 10; k++) {
+    await waitFor("document.querySelector('.gopad')?.classList.contains('go')", 20000);
+    await sleep(60);  // a human-like moment (x4 page clock = 240 ms); under 100 ms counts as a guess
+    await ev(padTap);
+    await waitFor("!document.querySelector('.gopad') || !document.querySelector('.gopad').classList.contains('go')", 5000);
+  }
+  check(await waitFor("!!document.querySelector('.result')", 20000), "Go!: 10 tries end on the result screen");
+  await ev("window.__speed = 1");
+  const goRes = await ev("S.results.at(-1)");
+  check(goRes.game === "go" && goRes.mode === "free" && goRes.score > 0 && await ev("document.querySelector('.result .score').textContent") === goRes.score + " ms"
+    && await ev("document.querySelector('.result').textContent.includes('1 false start')") && await ev("S.best.go") === goRes.score,
+    `Go!: result is the middle time in ms (${goRes.score} ms), with the false start, saved as best`);
+  check(goRes.score >= 100, "Go!: no time under 100 ms (that would be a guess)");
+  check(await ev("[...document.querySelectorAll('.result .col-btns .btn')].map((b) => b.textContent).join('|')").then((t) => /^(Play again|Next level \(\d+\))\|Done$/.test(t)), "Go!: Play again (or Next level), Done");
+  await shot("reflex-go-result");
+  await click("[data-close]");
+  // The daily reflex card on Today: played from there, it's ticked for today.
+  await click('[data-tab="today"]');
+  check(!(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')")), "Today: Daily reflex card, Go! not ticked yet (Play doesn't count)");
+  await click('[data-dreflex="go"]');
+  await click("[data-go]");
+  await waitFor("!!document.querySelector('.gopad')");
+  await ev(padTap);
+  await ev("window.__speed = 4");
+  for (let k = 0; k < 10; k++) {
+    await waitFor("document.querySelector('.gopad')?.classList.contains('go')", 20000);
+    await sleep(60);  // a human-like moment (x4 page clock = 240 ms); under 100 ms counts as a guess
+    await ev(padTap);
+    await waitFor("!document.querySelector('.gopad') || !document.querySelector('.gopad').classList.contains('go')", 5000);
+  }
+  await waitFor("!!document.querySelector('.result')", 20000);
+  await ev("window.__speed = 1");
+  check(await ev("S.results.at(-1).mode") === "reflex", "daily reflex: saved as a daily reflex game");
+  await click("[data-close]");
+  check(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')"), "Today: Go! ticked on the Daily reflex card");
+  await shot("today-reflex");
+
   // Timer style "Each question": picked on the intro, each question has its own countdown,
   // the game ends after a set number, and unanswered ones count as out of time.
   await click('[data-tab="play"]');

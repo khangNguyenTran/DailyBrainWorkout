@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.9.0";
+const VERSION = "0.9.1";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -53,6 +53,10 @@ const carLimitBox = () => `<label class="checkrow"><input type="checkbox" data-c
 const CARLIMIT_NOTE = "Each board must be solved within a set number of moves: the fewest, plus 15 on Easy, 12 on Medium, 8 on Hard or 3 on Hell. Undo gives the move back.";
 
 const today = () => Core.dateKey();
+// Workout games and reflex games share levels, results and best scores.
+const gameInfo = (g) => Games.INFO[g] || Reflex.INFO[g];
+const scoreText = (g, score) => (Reflex.INFO[g]?.unit === "ms" ? `${score} ms` : String(score));
+const reflexDoneToday = (g) => S.results.some((r) => r.date === today() && r.game === g && r.mode === "reflex");
 const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);
 const doneToday = (game) => S.results.some((r) => r.date === today() && r.game === game && r.mode === "daily");
 const puzzleKey = (date, kind, tier) => `${date}|${kind}|${tier}`;
@@ -125,6 +129,14 @@ function todayView() {
             return `<button class="tier ${t}${secs != null ? " done" : ""}" data-daily="${kind}" data-tier="${t}">${secs != null ? fmtTime(secs) : TIER_LABEL[t]}</button>`;
           }).join("")}</span>
         </div>`).join("")}
+    </section>
+    <section class="card">
+      <h2>Daily reflex</h2>
+      <p class="muted small" style="margin-top:-6px">Optional: one go at each. It doesn't count for the streak.</p>
+      <ul class="games">${Reflex.LIST.map((g) => {
+        const info = Reflex.INFO[g];
+        return `<li><button class="rowbtn" data-dreflex="${g}"><span class="gicon">${info.icon}</span><span class="gname">${info.name}<small>${info.skill}</small></span><span class="glevel">Level ${Core.levelOf(S, g)}</span>${reflexDoneToday(g) ? '<span class="check">✓</span>' : ""}</button></li>`;
+      }).join("")}</ul>
     </section>`;
 }
 
@@ -137,6 +149,7 @@ view.addEventListener("click", (e) => {
   const a = e.target.closest("[data-act]");
   const daily = e.target.closest("[data-daily]");
   const free = e.target.closest("[data-free]");
+  const reflex = e.target.closest("[data-reflex]"), dreflex = e.target.closest("[data-dreflex]");
   const freeP = e.target.closest("[data-freep]");
   const calv = e.target.closest("[data-calv]"), calm = e.target.closest("[data-calm]"), day = e.target.closest("[data-day]");
   if (calv) {
@@ -151,6 +164,8 @@ view.addEventListener("click", (e) => {
   if (a?.dataset.act === "workout") return startWorkout();
   if (daily) return openPuzzle(daily.dataset.daily, daily.dataset.tier, true);
   if (free) return openGame(free.dataset.free, "free");
+  if (reflex) return openReflex(reflex.dataset.reflex, "free");
+  if (dreflex) return openReflex(dreflex.dataset.dreflex, "reflex");
   if (freeP) return choosePuzzleTier(freeP.dataset.freep);
   if (a?.dataset.act === "backup") return saveBackup();
   if (a?.dataset.act === "restore") return document.getElementById("restore-file").click();
@@ -373,6 +388,8 @@ function playView() {
     <p class="sub">Practise anything, any time. Each game remembers your level.</p>
     <h2>Games</h2>
     <div class="tiles">${Core.WORKOUT_ORDER.map((g) => tile(`data-free="${g}"`, Games.INFO[g].icon, Games.INFO[g].name, `Level ${Core.levelOf(S, g)}`)).join("")}</div>
+    <h2>Reflex</h2>
+    <div class="tiles">${Reflex.LIST.map((g) => tile(`data-reflex="${g}"`, Reflex.INFO[g].icon, Reflex.INFO[g].name, `Level ${Core.levelOf(S, g)}`)).join("")}</div>
     <h2>Puzzles</h2>
     <div class="tiles">${Object.entries(Puzzles.KINDS).map(([k, p]) => tile(`data-freep="${k}"`, p.icon, p.name, "Easy · Medium · Hard")).join("")}</div>`;
 }
@@ -395,6 +412,64 @@ function choosePuzzleTier(kind) {
     body.onclick = null;
     startPuzzle(body, kind, t.dataset.t, false);
   };
+}
+
+// --- reflex games --------------------------------------------------------------------------
+// mode "free" (Play) or "reflex" (the optional daily card). Always at your own level; no timer
+// setting (rounds end by themselves).
+function openReflex(game, mode) {
+  const body = openStage(Reflex.INFO[game].name);
+  const intro = () => {
+    const info = Reflex.INFO[game], level = Core.levelOf(S, game);
+    setTitle(info.name);
+    body.innerHTML = `
+      <div class="intro">
+        <div class="gicon">${info.icon}</div>
+        <h1>${info.name}</h1>
+        <p class="muted">${info.skill} · your level ${level} of 10</p>
+        <p>${info.how}</p>
+        <button class="btn" data-go>Start</button>
+      </div>`;
+    body.querySelector("[data-go]").onclick = () => run(level);
+  };
+  const run = (level) => {
+    stopCurrent = Reflex.play[game](body, {
+      level,
+      rng: Core.makeRng(`${Date.now()}:${game}`),
+      done: (res) => {
+        stopCurrent = null;
+        const change = Core.recordResult(S, { date: today(), game, score: res.score, accuracy: res.accuracy, mode, level });
+        save();
+        reflexResult(body, game, res, change, mode, intro);
+      },
+    });
+  };
+  intro();
+}
+
+function reflexResult(body, game, res, { before, after: lvl }, mode, intro) {
+  const info = Reflex.INFO[game];
+  const best = S.best[game] === res.score;
+  const lvlLine = lvl > before ? `Level up! ${before} → ${lvl}` : lvl < before ? `Level ${before} → ${lvl} (easier next time)` : `Staying at level ${lvl}`;
+  // Daily reflex: the next one not played today, if any.
+  const nextGame = mode === "reflex" ? Reflex.LIST.find((g) => g !== game && !reflexDoneToday(g)) : null;
+  body.innerHTML = `
+    <div class="result">
+      <p class="muted">${info.unit === "ms" ? "Middle time" : "Score"}</p>
+      <div class="score">${scoreText(game, res.score)}</div>
+      ${best ? "<p><b>New best!</b></p>" : ""}
+      <p>${esc(res.line)}</p>
+      <span class="lvl ${lvl > before ? "up" : lvl < before ? "down" : ""}">${lvlLine}</span>
+      <div class="col-btns">
+        ${nextGame ? `<button class="btn" data-nextreflex>Next: ${Reflex.INFO[nextGame].name}</button>` : ""}
+        <button class="btn ${nextGame ? "ghost" : ""}" data-again>${lvl > before ? `Next level (${lvl})` : "Play again"}</button>
+        <button class="btn ghost" data-close>Done</button>
+      </div>
+    </div>`;
+  body.querySelector("[data-close]").onclick = closeStage;
+  body.querySelector("[data-again]").onclick = intro;
+  const nx = body.querySelector("[data-nextreflex]");
+  if (nx) nx.onclick = () => { closeStage(); openReflex(nextGame, "reflex"); };
 }
 
 // --- puzzles ------------------------------------------------------------------------------
@@ -551,8 +626,8 @@ function openDay(d) {
   const label = new Date(y, m - 1, dd).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const body = openStage(label);
   const a = Core.dayActivity(S, d);
-  const MODE = { daily: "workout", free: "free play", practice: "practice" };
-  const games = a.games.map((r) => `<li><span>${Games.INFO[r.game]?.name || esc(r.game)} <small class="muted">${MODE[r.mode] || ""} · level ${r.level}</small></span><span>${r.score} · ${Math.round(r.accuracy * 100)}%</span></li>`).join("");
+  const MODE = { daily: "workout", free: "free play", practice: "practice", reflex: "daily reflex" };
+  const games = a.games.map((r) => `<li><span>${gameInfo(r.game)?.name || esc(r.game)} <small class="muted">${MODE[r.mode] || ""} · level ${r.level}</small></span><span>${scoreText(r.game, r.score)} · ${Math.round(r.accuracy * 100)}%</span></li>`).join("");
   const puzzles = a.puzzles.map((p) => `<li><span>${Puzzles.KINDS[p.kind]?.name || esc(p.kind)} <small class="muted">${TIER_LABEL[p.tier] || ""}</small></span><span>${fmtTime(p.seconds)}</span></li>`).join("");
   body.innerHTML = `
     <div class="dayview">
@@ -597,6 +672,13 @@ function progressView() {
       <section class="card">
         <div class="stat-row"><b>${Games.INFO[g].icon} ${Games.INFO[g].name}</b><span>Level ${Core.levelOf(S, g)}</span></div>
         <div class="stat-row muted small"><span>Played ${played(g) === 1 ? "once" : `${played(g)} times`}</span><span>Best score ${S.best[g] ?? "–"}</span></div>
+        ${played(g) ? chart(Core.levelHistory(S, g)) : ""}
+      </section>`).join("")}
+    <h2 class="sechead">Reflex</h2>
+    ${Reflex.LIST.map((g) => `
+      <section class="card">
+        <div class="stat-row"><b>${Reflex.INFO[g].icon} ${Reflex.INFO[g].name}</b><span>Level ${Core.levelOf(S, g)}</span></div>
+        <div class="stat-row muted small"><span>Played ${played(g) === 1 ? "once" : `${played(g)} times`}</span><span>Best ${S.best[g] != null ? scoreText(g, S.best[g]) : "–"}</span></div>
         ${played(g) ? chart(Core.levelHistory(S, g)) : ""}
       </section>`).join("")}
     <section class="card">
