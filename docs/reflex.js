@@ -120,7 +120,7 @@
   function jumpParams(level) {
     const l = Math.max(1, Math.min(10, level)) - 1;
     return {
-      speed: 0.42 + 0.04 * l,             // lane widths per second at the start
+      speed: 0.5 + 0.04 * l,              // lane widths per second at the start
       speedUp: 0.012,                     // a little faster every second (1.2%)
       gapMin: 1.15 - 0.03 * l,            // s between blocks in one lane
       gapMax: 2.3 - 0.08 * l,
@@ -159,7 +159,7 @@
     const lift = (ln) => (ln.air < 0 ? 0 : 4 * PEAK * (ln.air / JUMP_TIME) * (1 - ln.air / JUMP_TIME));
     const spawn = (ln) => {
       const wide = rng() < p.wideChance;
-      const w = wide ? 44 + rng() * 12 : 16 + rng() * 14, h = wide ? 24 + rng() * 8 : 26 + rng() * (PEAK * 0.55 - 26);
+      const w = wide ? 44 + rng() * 12 : 16 + rng() * 14, h = wide ? 18 + rng() * 8 : 20 + rng() * (PEAK * 0.45 - 20);
       ln.blocks.push({ x: W + 10, w, h, passed: false });
       ln.next = jumpGap(level, rng) * (p.speed * W / speed) ** 0.3;  // gaps shrink a little as it speeds up
     };

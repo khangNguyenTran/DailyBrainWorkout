@@ -576,6 +576,8 @@ try {
       await ev("window.__layer = document.querySelector('.beamarrows')");
     }
     if (kind === "grid") {
+      check(await ev("(() => { const k = [...document.querySelectorAll('.numpad .key')].at(-1).getBoundingClientRect(), h = document.querySelector('[data-hint]').getBoundingClientRect(); return h.top - k.bottom >= 66; })()"),
+        "grid: Hint sits one keypad row below the keypad");
       await click("[data-hint]");
       await click("[data-hint]");
       hintsLeft -= 2;

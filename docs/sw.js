@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE whenever any file below changes, so phones pick up the new version.
-const CACHE = "dbw-0.9.2";
+const CACHE = "dbw-0.9.3";
 const FILES = [
   "./", "index.html", "font.css", "OFL.txt", "app.css", "core.js", "games.js", "cars.js", "reflex.js", "puzzles.js", "play.js", "app.js",
   "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png",

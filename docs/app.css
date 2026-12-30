@@ -426,6 +426,8 @@ h2 { font-size: 19px; font-weight: 620; margin: 0 0 12px; }
 /* Hints: one button under each puzzle; what a hint filled in is marked and locked */
 .hintbar { display: flex; justify-content: center; margin: 4px 0 10px; }
 .hintbar .btn { width: auto; padding: 0 22px; }
+/* Number grid: one keypad row (58px key + 8px gap) between the keypad and Hint, so it isn't tapped by mistake. */
+.play:has(.numpad) ~ .hintbar { margin-top: 66px; }
 .cell.hinted { color: #9a6500; }
 @media (prefers-color-scheme: dark) { .cell.hinted { color: var(--gold); } }
 .lpick.hinted { border: 2px solid var(--gold); }
