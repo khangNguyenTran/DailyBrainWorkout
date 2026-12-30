@@ -631,6 +631,16 @@ try {
   await cdp.send("Page.reload", {}, sid);
   await waitFor("!!document.querySelector('#view h1')");
   check(await ev("JSON.stringify(S)") === before, "progress survives a reload");
+  // Save a backup: the file handed to the share sheet holds all the progress there is.
+  await click('[data-tab="settings"]');
+  await ev(`(() => { window.__shared = null; navigator.canShare = () => true;
+    navigator.share = async ({ files }) => { window.__shared = await files[0].text(); }; })()`);
+  await click('[data-act="backup"]');
+  await waitFor("!!window.__shared");
+  const backup = await ev(`(() => { const b = JSON.parse(window.__shared); return { app: b.app, same: JSON.stringify(b.state) === JSON.stringify(S),
+    results: b.state.results.length, levels: Object.keys(b.state.levels).length, workouts: Object.keys(b.state.workouts).length, puzzles: Object.keys(b.state.puzzles).length }; })()`);
+  check(backup.app === "daily-brain-workout" && backup.same && backup.results > 10 && backup.levels > 0 && backup.workouts > 0 && backup.puzzles > 20,
+    `a saved backup holds all the progress (${backup.results} results, ${backup.levels} levels, ${backup.workouts} workout days, ${backup.puzzles} puzzle records)`);
   check(await waitFor("!!navigator.serviceWorker.controller", 5000), "service worker controls the page (offline ready)");
   check(await ev("caches.match('app.css').then((r) => r.text()).then((t) => t.includes('gap: 26px'))"), "the offline copy has the current app.css");
 
