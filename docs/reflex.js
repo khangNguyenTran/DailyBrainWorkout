@@ -278,6 +278,7 @@
       if (ln.dir[0]) return { x: ln.dir[0] > 0 ? fx - L : fx, y: fy - CW / 2, w: L, h: CW };
       return { x: fx - CW / 2, y: ln.dir[1] > 0 ? fy - L : fy, w: CW, h: L };
     };
+    const invert = (hex) => "#" + (0xffffff ^ parseInt(hex.slice(1), 16)).toString(16).padStart(6, "0");
     const overlap = (a, b) => a.x + 2 < b.x + b.w && b.x + 2 < a.x + a.w && a.y + 2 < b.y + b.h && b.y + 2 < a.y + a.h;
     let through = 0, t = 0, last = 0, state = "run", raf = 0, crash = null, colour = 0;
 
@@ -286,23 +287,28 @@
       g.fillStyle = C.road;
       g.fillRect(0, cy - half, W, half * 2);
       g.fillRect(cx - half, 0, half * 2, H);
-      g.strokeStyle = C.mark; g.lineWidth = 2; g.setLineDash([10, 10]);
+      g.strokeStyle = C.mark; g.lineWidth = 2.5; g.lineCap = "round"; g.setLineDash([12, 10]);
       g.beginPath();
       if (p.twoWay) { g.moveTo(0, cy); g.lineTo(cx - half, cy); g.moveTo(cx + half, cy); g.lineTo(W, cy); g.moveTo(cx, 0); g.lineTo(cx, cy - half); g.moveTo(cx, cy + half); g.lineTo(cx, H); }
-      g.stroke(); g.setLineDash([]);
-      // Stop lines.
+      g.stroke(); g.setLineDash([]); g.lineCap = "butt";
+      // Stop lines: rounded bars across each lane, on whole pixels so they stay crisp.
       g.fillStyle = C.mark;
-      g.fillRect(cx - half - 5, cy, 3, half); g.fillRect(cx - half, cy - half - 5, half, 3);
-      if (p.twoWay) { g.fillRect(cx + half + 2, cy - half, 3, half); g.fillRect(cx, cy + half + 2, half, 3); }
+      const bar = (x, y, w, h) => { g.beginPath(); g.roundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), 2); g.fill(); };
+      bar(cx - half - 7, cy + 3, 4, half - 6); bar(cx - half + 3, cy - half - 7, half - 6, 4);
+      if (p.twoWay) { bar(cx + half + 3, cy - half + 3, 4, half - 6); bar(cx + 3, cy + half + 3, half - 6, 4); }
       for (const ln of lanes) for (const car of ln.cars) {
         const r = rect(ln, car);
         const warn = car.held && car.wait > p.patience - 1 && Math.floor(t * 6) % 2 === 0;
-        g.fillStyle = warn ? "#e0a100" : car.colour;
+        const body = warn ? "#e0a100" : car.colour;
+        g.fillStyle = body;
         g.beginPath(); g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6); g.fill();
         g.strokeStyle = "#1b2430"; g.lineWidth = 2; g.stroke();  // a dark border so each car stands out
-        if (car.held) {  // a red stop light on the car's front
-          const [fx, fy] = front(ln, car.u);
-          g.fillStyle = "#d64545"; g.beginPath(); g.arc(fx - ln.dir[0] * 7, fy - ln.dir[1] * 7, 5, 0, 7); g.fill();
+        if (car.held) {  // held: a bar across the car's front in the car's opposite colour
+          const [fx, fy] = front(ln, car.u), D = 7, A = CW - 8;
+          const hx = ln.dir[0] ? (ln.dir[0] > 0 ? fx - 3 - D : fx + 3) : fx - A / 2;
+          const hy = ln.dir[1] ? (ln.dir[1] > 0 ? fy - 3 - D : fy + 3) : fy - A / 2;
+          g.fillStyle = invert(body);
+          g.beginPath(); g.roundRect(hx, hy, ln.dir[0] ? D : A, ln.dir[0] ? A : D, 2); g.fill();
         }
       }
       if (crash) {
