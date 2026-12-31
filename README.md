@@ -20,10 +20,10 @@ A brain-training web app for the phone. It's a home-screen app like KhangJournal
 |---|---|---|
 | Go! | Tap the panel the moment it turns green; 10 tries, scored by your middle time in ms (lower is better). Tapping before green, or under 100 ms (a guess), is a false start | Longer, less predictable waits; from level 4 fake yellow/blue flashes; a faster time counts as good (500 ms at level 1 down to 338 ms at level 10) |
 | Jump | Two runners, one in each half of the screen: tap a half to make its runner jump the blocks (two thumbs work). One hit ends the round; score = blocks cleared | Faster start and more speed-up, blocks closer together, wide blocks from level 5; level-up target 15 + 3 × level blocks |
-| Crossing | Cars drive through a crossroads; tap a car before the crossing to hold it at the stop line, tap again to let it go (a held car flashes, then goes anyway). Two cars touching ends the round; score = cars through | Faster, busier traffic, less patience; two-way roads from level 5; target 15 + 3 × level cars |
+| Crossing | Cars drive through a crossroads; tap a car (or anywhere on its road) before the crossing to hold it at the stop line, tap again to let it go (a held car flashes, then goes anyway). Two cars touching ends the round; score = cars through | Faster, busier traffic, less patience; two-way roads from level 5; target 15 + 3 × level cars |
 | Dodge | On a 3×3 board, an arrow warns of a bolt about to sweep a row or column; swipe (or tap a cell next to you) to step out of it. One hit ends the round; a puzzle-style countdown runs for the target time, and lasting to the end is a level-up round. Score = seconds survived | Shorter warnings, faster bolts, more often; two at once from level 4; fake (dashed) arrows from level 7; target 20 + 4 × level seconds. There's always a safe cell |
 
-Their levels move like the other games: 85% or more of the target (good tries in Go!, blocks in Jump, cars in Crossing, seconds in Dodge) moves you up, under 60% down. Rounds end by themselves, so the timer setting doesn't apply. Reflex games have no start screen: each opens on its own "Tap to start".
+Their levels move like the other games: 85% or more of the target (good tries in Go!, blocks in Jump, cars in Crossing, seconds in Dodge) moves you up, under 60% down. Rounds end by themselves, so the timer setting doesn't apply. Reflex games have no start screen and no "Tap to start": each starts the moment it opens.
 
 ### Games (levels 1–10, easy to hard)
 | Game | What you do | Gets harder by |

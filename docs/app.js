@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.9.5";
+const VERSION = "0.9.6";
 const KEY = "dbw-state";
 const { esc } = Play;
 

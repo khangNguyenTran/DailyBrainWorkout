@@ -19,7 +19,7 @@
     },
     crossing: {
       name: "Crossing", icon: "✚", skill: "Timing under pressure",
-      how: "Cars drive through a crossroads on their own. Tap a car before the crossing to hold it at the stop line, and tap it again to let it go. A held car only waits so long (it flashes, then drives anyway). Two cars touching ends the round. From level 5 the roads are two-way.",
+      how: "Cars drive through a crossroads on their own. Tap a car before the crossing (or anywhere on its road) to hold it at the stop line, and tap again to let it go. A held car only waits so long (it flashes, then drives anyway). Two cars touching ends the round. From level 5 the roads are two-way.",
       unit: "", scoreLabel: "Cars through",
     },
     dodge: {
@@ -117,9 +117,7 @@
       }
     });
     hudL.textContent = `Try 1 of ${GO_TRIES}`;
-    show("wait", "Tap to start", `Level ${level}`);
-    state = "ready";
-    pad.addEventListener("pointerdown", () => { if (state === "ready") next(); }, { once: true });
+    next();  // no start tap: the first wait begins as soon as the game opens
     return stop;
   }
 
@@ -165,7 +163,7 @@
       runner: col("--accent", "#1a73d9"), block: "#c0392b", hit: "#d64545" };
     const LH = H / 2, RUN = 26, RX = W * 0.2, PEAK = Math.min(78, LH * 0.5);
     const lanes = [0, 1].map((i) => ({ i, y0: i * LH, air: -1, blocks: [], next: 1.2 + i * 0.6 + rng() * 0.5 }));
-    let speed = p.speed * W, cleared = 0, t = 0, last = 0, state = "ready", raf = 0, hitLane = -1;
+    let speed = p.speed * W, cleared = 0, t = 0, last = 0, state = "run", raf = 0, hitLane = -1;
     const ground = (ln) => ln.y0 + LH - 14;
     const lift = (ln) => (ln.air < 0 ? 0 : 4 * PEAK * (ln.air / JUMP_TIME) * (1 - ln.air / JUMP_TIME));
     const spawn = (ln) => {
@@ -185,10 +183,6 @@
         g.fillStyle = hitLane === ln.i ? C.hit : C.runner;
         g.beginPath(); g.roundRect(RX, y, RUN, RUN, 7); g.fill();
         g.fillStyle = "#fff"; g.beginPath(); g.arc(RX + RUN * 0.68, y + RUN * 0.36, 3.2, 0, 7); g.fill();
-      }
-      if (state === "ready") {
-        g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
-        g.fillText("Tap to start", W / 2, LH + 8);
       }
     };
     const frame = () => {
@@ -222,13 +216,13 @@
     };
     cv.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
       if (state !== "run") return;
       const r = cv.getBoundingClientRect();
       const ln = lanes[e.clientY - r.top < r.height / 2 ? 0 : 1];
       if (ln.air < 0) ln.air = 0;
     });
     draw();
+    last = performance.now(); raf = requestAnimationFrame(frame);
     return () => { state = "stopped"; cancelAnimationFrame(raf); };
   }
 
@@ -256,7 +250,7 @@
     el.innerHTML = `
       <div class="hud"><span class="h-left">Through: 0</span><span class="h-right">Level ${level}</span></div>
       <canvas class="reflexcv"></canvas>
-      <p class="muted small" style="text-align:center;margin:6px 0 0">Tap a car before the crossing to hold it; tap again to let it go.</p>`;
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Tap a car (or its road) before the crossing to hold it; tap again to let it go.</p>`;
     const cv = el.querySelector("canvas"), hud = el.querySelector(".h-left");
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const W = cv.clientWidth, H = cv.clientHeight;
@@ -285,7 +279,7 @@
       return { x: fx - CW / 2, y: ln.dir[1] > 0 ? fy - L : fy, w: CW, h: L };
     };
     const overlap = (a, b) => a.x + 2 < b.x + b.w && b.x + 2 < a.x + a.w && a.y + 2 < b.y + b.h && b.y + 2 < a.y + a.h;
-    let through = 0, t = 0, last = 0, state = "ready", raf = 0, crash = null, colour = 0;
+    let through = 0, t = 0, last = 0, state = "run", raf = 0, crash = null, colour = 0;
 
     const draw = () => {
       g.fillStyle = C.ground; g.fillRect(0, 0, W, H);
@@ -314,10 +308,6 @@
       if (crash) {
         g.strokeStyle = "#d64545"; g.lineWidth = 4;
         g.beginPath(); g.arc(crash[0], crash[1], 26, 0, 7); g.stroke();
-      }
-      if (state === "ready") {
-        g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
-        g.fillText("Tap to start", W / 2, 34);
       }
     };
     const frame = () => {
@@ -363,7 +353,6 @@
     };
     cv.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
       if (state !== "run") return;
       const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * (W / b.width), y = (e.clientY - b.top) * (H / b.height);
       // The nearest car within a finger's reach (14 px around it) that hasn't reached the crossing.
@@ -375,9 +364,20 @@
         const d = Math.hypot(dx, dy);
         if (d <= 14 && d < bestD) { best = car; bestD = d; }
       }
+      // Missed every car: a tap on a road counts for the car on it nearest the crossing (that
+      // hasn't reached it). Two-way roads are split down the middle, one half per lane. The
+      // crossing box itself belongs to neither road.
+      const inBox = Math.abs(x - cx) <= half && Math.abs(y - cy) <= half;
+      if (!best && !inBox) {
+        const ids = Math.abs(y - cy) <= half ? (p.twoWay ? [y >= cy ? "E" : "W"] : ["E"])
+          : Math.abs(x - cx) <= half ? (p.twoWay ? [x <= cx ? "S" : "N"] : ["S"]) : [];
+        const ln = lanes.find((l) => ids.includes(l.id));
+        if (ln) best = ln.cars.filter((car) => car.u <= ln.stop + 1).reduce((a, car) => (!a || car.u > a.u ? car : a), null);
+      }
       if (best) { best.held = !best.held; best.wait = 0; draw(); }
     });
     draw();
+    last = performance.now(); raf = requestAnimationFrame(frame);
     return () => { state = "stopped"; cancelAnimationFrame(raf); };
   }
 
@@ -430,7 +430,7 @@
     const LIMIT = p.target;
     const END = 3 + (M + 12) / CELL;  // where the bolt has fully left the canvas
     // `you` is your cell (what bolts hit); `seen` is where the dot is drawn, gliding after it.
-    let you = { r: 1, c: 1 }, seen = { r: 1, c: 1 }, lines = [], rest = [], t = 0, last = 0, next = 0.8, state = "ready", raf = 0, hitAt = null;
+    let you = { r: 1, c: 1 }, seen = { r: 1, c: 1 }, lines = [], rest = [], t = 0, last = 0, next = 0.8, state = "run", raf = 0, hitAt = null;
     // A line: {axis, k, from: -1 | 1 (which side it comes from), warn (s left), pos (bolt's place
     // along the line in cells, from -0.5 to END) or null while warning, fake}.
     // `rest`: lines that just ended, kept free for a moment so a new arrow there isn't mistaken
@@ -484,10 +484,6 @@
       }
       g.fillStyle = hitAt ? C.bolt : C.you;
       g.beginPath(); g.arc(centre(seen.c), centre(seen.r), CELL * 0.26, 0, 7); g.fill();
-      if (state === "ready") {
-        g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
-        g.fillText("Tap to start", S / 2, M - 8);
-      }
     };
     const frame = () => {
       if (state !== "run") return;
@@ -557,7 +553,6 @@
     };
     cv.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
       down = { x: e.clientX, y: e.clientY };
     });
     cv.addEventListener("pointermove", (e) => { if (down && state === "run") swipe(e); });
@@ -572,6 +567,7 @@
     });
     showClock();
     draw();
+    last = performance.now(); raf = requestAnimationFrame(frame);
     return () => { state = "stopped"; cancelAnimationFrame(raf); };
   }
 

@@ -365,10 +365,10 @@ try {
   check(await ev("!!document.querySelector('[data-reflex=\"go\"]')") && !(await ev("Core.WORKOUT_ORDER.includes('go')")), "Play has a Reflex section with Go! (not in the workout)");
   await click('[data-reflex="go"]');
   await waitFor("!!document.querySelector('.gopad')");
-  check(!(await ev("!!document.querySelector('[data-go], .intro')")), "Go!: opens straight on the game, no start screen");
+  check(!(await ev("!!document.querySelector('[data-go], .intro')")) && await waitFor("document.querySelector('.gopad b').textContent.startsWith('Wait')", 3000),
+    "Go!: opens straight on the game and starts, no start screen or Tap to start");
   await waitFor("!!document.querySelector('.gopad')");
   const padTap = "document.querySelector('.gopad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))";
-  await ev(padTap);  // Tap to start
   await waitFor("document.querySelector('.gopad').classList.contains('wait') && document.querySelector('.gopad b').textContent.startsWith('Wait')");
   await ev(padTap);  // too soon
   check(await waitFor("document.querySelector('.gopad b').textContent === 'Too soon!'"), "Go!: tapping before green is a false start");
@@ -398,7 +398,6 @@ try {
   await ev(`(() => { const cv = document.querySelector('.jumpcv'), r = cv.getBoundingClientRect();
     window.__jumps = 0; window.__bot = true;
     const tap = (lane) => cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height * (lane ? 0.75 : 0.25) }));
-    tap(0);  // start
     window.__jumpWatch = (st) => { if (!window.__bot) return; st.lanes.forEach((ln, i) => {
       if (ln.air >= 0) return;
       const b = ln.blocks.find((b) => b.x + b.w > st.RX); if (!b) return;
@@ -421,9 +420,17 @@ try {
   await click('[data-tab="play"]');
   await click('[data-reflex="crossing"]');
   await waitFor("!!document.querySelector('.reflexcv')");
+  // A tap on the road (its far end, away from the car) holds the car on that road; again lets it go.
+  await ev("window.__crossWatch = (st) => (window.__cst = st)");
+  await waitFor("window.__cst?.lanes[0].cars.some((c) => c.u > 5 && c.u < window.__cst.lanes[0].stop - 60)", 8000);
+  const roadTap = `(() => { const cv = document.querySelector('.reflexcv'), b = cv.getBoundingClientRect(), st = window.__cst;
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b.left + st.box.x - 4, clientY: b.top + st.box.y + st.box.s * 0.75 })); })()`;
+  await ev(roadTap);
+  check(await waitFor("window.__cst.lanes[0].cars.some((c) => c.held)", 2000), "Crossing: tapping the road (not the car) holds the car on it");
+  await ev(roadTap);
+  check(await waitFor("!window.__cst.lanes[0].cars.some((c) => c.held)", 2000), "Crossing: tapping the road again lets it go");
   await ev(`(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
     const tapAt = (x, y) => { const b = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b.left + x, clientY: b.top + y })); };
-    tapAt(10, 10);  // start
     window.__crossWatch = (st) => { if (!window.__bot) return;
       const D = st.speed * 1.6, box = st.box;
       const busy = st.lanes.filter((ln) => ln.id === 'E' || ln.id === 'W').some((ln) => ln.cars.some((c) => {
@@ -456,8 +463,6 @@ try {
     const swipe = (dx, dy) => { const b = cv.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
       cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
       cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x + dx * 40, clientY: y + dy * 40 })); };
-    const b0 = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b0.left + 5, clientY: b0.top + 5 }));
-    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: b0.left + 5, clientY: b0.top + 5 }));
     window.__dodgeWatch = (st) => { if (!window.__bot) return;
       const bad = (r, c) => st.lines.some((l) => (l.axis === 'row' ? l.k === r : l.k === c));
       if (!bad(st.you.r, st.you.c)) return;
@@ -496,7 +501,6 @@ try {
   check(!(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')")), "Today: Daily reflex card, Go! not ticked yet (Play doesn't count)");
   await click('[data-dreflex="go"]');
   await waitFor("!!document.querySelector('.gopad')");
-  await ev(padTap);
   await ev("window.__speed = 4");
   for (let k = 0; k < 10; k++) {
     await waitFor("document.querySelector('.gopad')?.classList.contains('go')", 20000);
