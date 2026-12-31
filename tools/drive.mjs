@@ -364,9 +364,8 @@ try {
   await click('[data-tab="play"]');
   check(await ev("!!document.querySelector('[data-reflex=\"go\"]')") && !(await ev("Core.WORKOUT_ORDER.includes('go')")), "Play has a Reflex section with Go! (not in the workout)");
   await click('[data-reflex="go"]');
-  await waitFor("!!document.querySelector('[data-go]')");
-  check(!(await ev("!!document.querySelector('.timerpick')")), "Go!: no timer switch on its start screen");
-  await click("[data-go]");
+  await waitFor("!!document.querySelector('.gopad')");
+  check(!(await ev("!!document.querySelector('[data-go], .intro')")), "Go!: opens straight on the game, no start screen");
   await waitFor("!!document.querySelector('.gopad')");
   const padTap = "document.querySelector('.gopad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))";
   await ev(padTap);  // Tap to start
@@ -394,7 +393,6 @@ try {
   // stops, so a block ends the round.
   await click('[data-tab="play"]');
   await click('[data-reflex="jump"]');
-  await click("[data-go]");
   await waitFor("!!document.querySelector('.jumpcv')");
   await shot("reflex-jump-ready");
   await ev(`(() => { const cv = document.querySelector('.jumpcv'), r = cv.getBoundingClientRect();
@@ -422,7 +420,6 @@ try {
   // and lets it go once it's clear (real taps on the cars). Then it stops, and a crash ends it.
   await click('[data-tab="play"]');
   await click('[data-reflex="crossing"]');
-  await click("[data-go]");
   await waitFor("!!document.querySelector('.reflexcv')");
   await ev(`(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
     const tapAt = (x, y) => { const b = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b.left + x, clientY: b.top + y })); };
@@ -454,9 +451,8 @@ try {
   // stands still until a bolt hits.
   await click('[data-tab="play"]');
   await click('[data-reflex="dodge"]');
-  await click("[data-go]");
   await waitFor("!!document.querySelector('.reflexcv.square')");
-  await ev(`(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
+  const dodgeBot = `(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
     const swipe = (dx, dy) => { const b = cv.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
       cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
       cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x + dx * 40, clientY: y + dy * 40 })); };
@@ -468,24 +464,37 @@ try {
       let best = null;
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) if (!bad(r, c)) { const d = Math.abs(r - st.you.r) + Math.abs(c - st.you.c); if (!best || d < best.d) best = { r, c, d }; }
       if (!best) return;
-      if (best.r !== st.you.r) swipe(0, Math.sign(best.r - st.you.r)); else swipe(Math.sign(best.c - st.you.c), 0); }; })()`);
+      if (best.r !== st.you.r) swipe(0, Math.sign(best.r - st.you.r)); else swipe(Math.sign(best.c - st.you.c), 0); }; })()`;
+  await ev(dodgeBot);
   await ev("window.__speed = 2");
   const dodgeOk = await waitFor("parseInt(document.querySelector('.hud .h-left')?.textContent) >= 12", 60000);
   await shot("reflex-dodge-run");
   check(dodgeOk, "Dodge: stepping out of warned lines survives the bolts");
+  check(/^\d:\d\d left$/.test(await ev("document.querySelector('.hud .h-right').textContent")) && parseFloat(await ev("document.querySelector('.timebar i').style.width")) < 100,
+    "Dodge: a puzzle-style countdown (m:ss left and a shrinking bar)");
   await ev("window.__bot = false");
-  check(await waitFor("!!document.querySelector('.result')", 90000), "Dodge: a bolt hit ends the round");
+  check(await waitFor("!!document.querySelector('.result')", 90000), "Dodge: a bolt hit (or the countdown) ends the round");
   await ev("window.__speed = 1; window.__dodgeWatch = null");
   const dr = await ev("S.results.at(-1)");
   check(dr.game === "dodge" && dr.score >= 12 && await ev("document.querySelector('.result .score').textContent") === dr.score + " s", `Dodge: score is seconds survived (${dr.score} s)`);
   await shot("reflex-dodge-result");
+  // Play again with the robot dodging all the way: the countdown runs out and that's a level-up round.
+  await click("[data-again]");
+  await waitFor("!!document.querySelector('.reflexcv.square')");
+  const dLimit = await ev("Reflex.dodgeParams(Core.levelOf(S, 'dodge')).target");
+  await ev(dodgeBot);
+  await ev("window.__speed = 3");
+  check(await waitFor("!!document.querySelector('.result')", 120000), "Dodge: the round ends when the countdown runs out");
+  await ev("window.__speed = 1; window.__dodgeWatch = null; window.__bot = false");
+  const dr2 = await ev("S.results.at(-1)");
+  check(dr2.score === dLimit && dr2.accuracy === 1, `Dodge: lasting the whole countdown scores ${dLimit} s, 100% (got ${dr2.score} s)`);
+  await shot("reflex-dodge-survived");
   await click("[data-close]");
 
   // The daily reflex card on Today: played from there, it's ticked for today.
   await click('[data-tab="today"]');
   check(!(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')")), "Today: Daily reflex card, Go! not ticked yet (Play doesn't count)");
   await click('[data-dreflex="go"]');
-  await click("[data-go]");
   await waitFor("!!document.querySelector('.gopad')");
   await ev(padTap);
   await ev("window.__speed = 4");

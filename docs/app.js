@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.9.4";
+const VERSION = "0.9.5";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -416,23 +416,12 @@ function choosePuzzleTier(kind) {
 
 // --- reflex games --------------------------------------------------------------------------
 // mode "free" (Play) or "reflex" (the optional daily card). Always at your own level; no timer
-// setting (rounds end by themselves).
+// setting (rounds end by themselves). No start screen: each game opens on its own "Tap to start".
 function openReflex(game, mode) {
   const body = openStage(Reflex.INFO[game].name);
-  const intro = () => {
-    const info = Reflex.INFO[game], level = Core.levelOf(S, game);
-    setTitle(info.name);
-    body.innerHTML = `
-      <div class="intro">
-        <div class="gicon">${info.icon}</div>
-        <h1>${info.name}</h1>
-        <p class="muted">${info.skill} · your level ${level} of 10</p>
-        <p>${info.how}</p>
-        <button class="btn" data-go>Start</button>
-      </div>`;
-    body.querySelector("[data-go]").onclick = () => run(level);
-  };
-  const run = (level) => {
+  const run = () => {
+    const level = Core.levelOf(S, game);
+    setTitle(Reflex.INFO[game].name);
     stopCurrent = Reflex.play[game](body, {
       level,
       rng: Core.makeRng(`${Date.now()}:${game}`),
@@ -440,14 +429,14 @@ function openReflex(game, mode) {
         stopCurrent = null;
         const change = Core.recordResult(S, { date: today(), game, score: res.score, accuracy: res.accuracy, mode, level });
         save();
-        reflexResult(body, game, res, change, mode, intro);
+        reflexResult(body, game, res, change, mode, run);
       },
     });
   };
-  intro();
+  run();
 }
 
-function reflexResult(body, game, res, { before, after: lvl }, mode, intro) {
+function reflexResult(body, game, res, { before, after: lvl }, mode, again) {
   const info = Reflex.INFO[game];
   const best = S.best[game] === res.score;
   const lvlLine = lvl > before ? `Level up! ${before} → ${lvl}` : lvl < before ? `Level ${before} → ${lvl} (easier next time)` : `Staying at level ${lvl}`;
@@ -467,7 +456,7 @@ function reflexResult(body, game, res, { before, after: lvl }, mode, intro) {
       </div>
     </div>`;
   body.querySelector("[data-close]").onclick = closeStage;
-  body.querySelector("[data-again]").onclick = intro;
+  body.querySelector("[data-again]").onclick = again;
   const nx = body.querySelector("[data-nextreflex]");
   if (nx) nx.onclick = () => { closeStage(); openReflex(nextGame, "reflex"); };
 }

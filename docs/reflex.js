@@ -24,7 +24,7 @@
     },
     dodge: {
       name: "Dodge", icon: "✦", skill: "Quick decisions",
-      how: "You stand on a 3×3 board. An arrow at the edge warns that a bolt is about to sweep that row or column: step out of its way by swiping, or by tapping a cell next to you. One hit ends the round. From level 4 two bolts can come at once; from level 7 some arrows are fakes (dashed) that never fire.",
+      how: "You stand on a 3×3 board. An arrow at the edge warns that a bolt is about to sweep that row or column: step out of its way by swiping, or by tapping a cell next to you. One hit ends the round; last until the countdown runs out to level up. From level 4 two bolts can come at once; from level 7 some arrows are fakes (dashed) that never fire.",
       unit: "s", scoreLabel: "Time survived",
     },
   };
@@ -68,7 +68,8 @@
     const stop = () => { timers.forEach(clearTimeout); timers.clear(); };
     el.innerHTML = `
       <div class="hud"><span class="h-left"></span><span class="h-right"></span></div>
-      <button class="gopad wait" aria-live="polite"><b></b><small></small></button>`;
+      <button class="gopad wait" aria-live="polite"><b></b><small></small></button>
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Tap on green as fast as you can. Don't tap before green${level >= 4 ? " or on other colours" : ""}.</p>`;
     const pad = el.querySelector(".gopad"), big = pad.querySelector("b"), small = pad.querySelector("small");
     const hudL = el.querySelector(".h-left"), hudR = el.querySelector(".h-right");
     const tries = [];
@@ -303,7 +304,8 @@
         const r = rect(ln, car);
         const warn = car.held && car.wait > p.patience - 1 && Math.floor(t * 6) % 2 === 0;
         g.fillStyle = warn ? "#e0a100" : car.colour;
-        g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 6); g.fill();
+        g.beginPath(); g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6); g.fill();
+        g.strokeStyle = "#1b2430"; g.lineWidth = 2; g.stroke();  // a dark border so each car stands out
         if (car.held) {  // a red stop light on the car's front
           const [fx, fy] = front(ln, car.u);
           g.fillStyle = "#d64545"; g.beginPath(); g.arc(fx - ln.dir[0] * 7, fy - ln.dir[1] * 7, 5, 0, 7); g.fill();
@@ -407,10 +409,12 @@
   function dodge(el, { level, rng, done }) {
     const p = dodgeParams(level);
     el.innerHTML = `
-      <div class="hud"><span class="h-left">0 s</span><span class="h-right">Level ${level}</span></div>
+      <div class="hud"><span class="h-left">0 s</span><span class="h-right"></span></div>
+      <div class="timebar"><i></i></div>
       <canvas class="reflexcv square"></canvas>
       <p class="muted small" style="text-align:center;margin:6px 0 0">Swipe (or tap a cell next to you) to step out of a bolt's row or column.</p>`;
     const cv = el.querySelector("canvas"), hud = el.querySelector(".h-left");
+    const clock = el.querySelector(".h-right"), bar = el.querySelector(".timebar i");
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const S = cv.clientWidth;
     cv.width = cv.height = Math.round(S * dpr);
@@ -422,18 +426,40 @@
       warn: "#e0a100", bolt: "#d64545" };
     const M = 34, CELL = (S - 2 * M) / 3;  // a margin round the board for the warning arrows
     const centre = (k) => M + CELL * (k + 0.5);
-    let you = { r: 1, c: 1 }, lines = [], t = 0, last = 0, next = 0.8, state = "ready", raf = 0, hitAt = null;
+    // The round is a countdown, like a puzzle's: last until it runs out to reach the level-up target.
+    const LIMIT = p.target;
+    const END = 3 + (M + 12) / CELL;  // where the bolt has fully left the canvas
+    // `you` is your cell (what bolts hit); `seen` is where the dot is drawn, gliding after it.
+    let you = { r: 1, c: 1 }, seen = { r: 1, c: 1 }, lines = [], rest = [], t = 0, last = 0, next = 0.8, state = "ready", raf = 0, hitAt = null;
     // A line: {axis, k, from: -1 | 1 (which side it comes from), warn (s left), pos (bolt's place
-    // along the line in cells, from -0.5 to 3.5) or null while warning, fake}.
+    // along the line in cells, from -0.5 to END) or null while warning, fake}.
+    // `rest`: lines that just ended, kept free for a moment so a new arrow there isn't mistaken
+    // for the old one.
     const busy = () => lines.map((ln) => ({ axis: ln.axis, k: ln.k }));
     const addLine = () => {
       for (let tries = 0; tries < 20; tries++) {
         const line = { axis: rng() < 0.5 ? "row" : "col", k: Math.floor(rng() * 3) };
-        if (!dodgeCanAdd(busy(), line)) continue;
+        if (!dodgeCanAdd(busy(), line) || rest.some((x) => x.axis === line.axis && x.k === line.k)) continue;
         lines.push({ ...line, from: rng() < 0.5 ? -1 : 1, warn: p.warn, pos: null, fake: rng() < p.fakeChance });
         return true;
       }
       return false;
+    };
+    // The bolt: a bar across the line, sweeping along it.
+    const drawBolt = (ln) => {
+      const at = ln.from < 0 ? M + CELL * ln.pos : S - M - CELL * ln.pos;
+      g.fillStyle = C.bolt;
+      g.beginPath();
+      if (ln.axis === "row") g.roundRect(at - 9, M + ln.k * CELL + 8, 18, CELL - 16, 9);
+      else g.roundRect(M + ln.k * CELL + 8, at - 9, CELL - 16, 18, 9);
+      g.fill();
+    };
+    const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const showClock = () => {
+      const left = Math.max(0, LIMIT - t);
+      clock.textContent = `${fmt(Math.ceil(left))} left`;
+      clock.classList.toggle("low", left <= 10);
+      bar.style.width = `${(left / LIMIT) * 100}%`;
     };
     const draw = () => {
       g.clearRect(0, 0, S, S);
@@ -446,20 +472,18 @@
         const along = ln.from < 0 ? M / 2 : S - M / 2, across = centre(ln.k);
         const [ax, ay] = ln.axis === "row" ? [along, across] : [across, along];
         const ang = ln.axis === "row" ? (ln.from < 0 ? 0 : Math.PI) : (ln.from < 0 ? Math.PI / 2 : -Math.PI / 2);
-        g.save(); g.translate(ax, ay); g.rotate(ang);
+        // It fades as its bolt sweeps across and is gone before the bolt has left.
+        const fade = ln.pos == null ? 1 : Math.max(0, 1 - (ln.pos + 0.5) / 3.5);
+        if (fade <= 0) { drawBolt(ln); continue; }
+        g.save(); g.globalAlpha = fade; g.translate(ax, ay); g.rotate(ang);
         g.fillStyle = C.warn; g.strokeStyle = C.warn; g.lineWidth = 3;
         g.beginPath(); g.moveTo(10, 0); g.lineTo(-8, -10); g.lineTo(-8, 10); g.closePath();
         if (ln.fake) { g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); } else g.fill();
         g.restore();
-        if (ln.pos != null) {  // the bolt: a bar across the line, sweeping along it
-          const at = ln.from < 0 ? M + CELL * ln.pos : S - M - CELL * ln.pos;
-          g.fillStyle = C.bolt;
-          if (ln.axis === "row") { g.beginPath(); g.roundRect(at - 9, M + ln.k * CELL + 8, 18, CELL - 16, 9); g.fill(); }
-          else { g.beginPath(); g.roundRect(M + ln.k * CELL + 8, at - 9, CELL - 16, 18, 9); g.fill(); }
-        }
+        if (ln.pos != null) drawBolt(ln);
       }
       g.fillStyle = hitAt ? C.bolt : C.you;
-      g.beginPath(); g.arc(centre(you.c), centre(you.r), CELL * 0.26, 0, 7); g.fill();
+      g.beginPath(); g.arc(centre(seen.c), centre(seen.r), CELL * 0.26, 0, 7); g.fill();
       if (state === "ready") {
         g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
         g.fillText("Tap to start", S / 2, M - 8);
@@ -469,7 +493,13 @@
       if (state !== "run") return;
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
       last = now; t += dt;
+      if (t >= LIMIT) { t = LIMIT; hud.textContent = `${LIMIT} s`; return over(true); }
       hud.textContent = `${Math.floor(t)} s`;
+      showClock();
+      // The dot glides to its cell (about 0.1 s for a step).
+      const k = 1 - Math.exp(-dt * 30);
+      seen = { r: seen.r + (you.r - seen.r) * k, c: seen.c + (you.c - seen.c) * k };
+      rest = rest.filter((x) => (x.wait -= dt) > 0);
       next -= dt;
       if (next <= 0) {
         addLine();
@@ -482,52 +512,65 @@
           if (ln.warn <= 0) { if (ln.fake) ln.done = true; else ln.pos = -0.5; }
           continue;
         }
-        ln.pos += (4 / p.cross) * dt;  // -0.5 to 3.5 cells in `cross` seconds
-        if (ln.pos > 3.5) { ln.done = true; continue; }
+        ln.pos += (4 / p.cross) * dt;  // 4 cells in `cross` seconds
+        if (ln.pos > END) { ln.done = true; continue; }
         // Hit: the bolt is over your cell, in your row or column.
         const mine = ln.axis === "row" ? you.r === ln.k : you.c === ln.k;
         const cellAt = ln.from < 0 ? ln.pos : 3 - ln.pos;
         const yourK = ln.axis === "row" ? you.c : you.r;
         if (mine && cellAt > yourK + 0.15 && cellAt < yourK + 0.85) { hitAt = true; return over(); }
       }
+      for (const ln of lines) if (ln.done) rest.push({ axis: ln.axis, k: ln.k, wait: 0.5 });
       lines = lines.filter((ln) => !ln.done);
       if (window.__dodgeWatch) window.__dodgeWatch({ you: { ...you }, lines: lines.map((ln) => ({ axis: ln.axis, k: ln.k, firing: ln.pos != null, fake: ln.fake })) });
       draw();
       raf = requestAnimationFrame(frame);
     };
-    const over = () => {
+    // survived = the countdown ran out with you untouched.
+    const over = (survived = false) => {
       state = "over";
+      seen = { ...you };
+      showClock();
       draw();
-      navigator.vibrate?.(120);
+      if (survived) {
+        g.fillStyle = C.text; g.font = "600 20px Figtree, system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText("Time's up: you made it!", S / 2, M - 8);
+      } else navigator.vibrate?.(120);
       const secs = Math.floor(t);
       setTimeout(() => state === "over" && done({ score: secs, accuracy: dodgeAccuracy(secs, level),
-        line: `${lines.length ? "hit by a bolt" : "hit"} · ${secs >= p.target ? "level-up target reached" : `level-up at ${p.target} s`}`, unit: "s" }), 900);
+        line: survived ? "survived the whole round · level-up target reached" : `hit by a bolt · last the full ${p.target} s to level up`, unit: "s" }), survived ? 1200 : 900);
     };
     const move = (dr, dc) => {
       const r = you.r + dr, c = you.c + dc;
       if (r < 0 || r > 2 || c < 0 || c > 2) return;
       you = { r, c };
-      draw();
     };
+    // A swipe steps as soon as the finger has gone 24 px, without waiting for it to lift; a tap
+    // on a cell next to you steps there when the finger lifts.
     let down = null;
+    const swipe = (e) => {
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return false;
+      if (Math.abs(dx) > Math.abs(dy)) move(0, Math.sign(dx)); else move(Math.sign(dy), 0);
+      down = null;
+      return true;
+    };
     cv.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
       down = { x: e.clientX, y: e.clientY };
     });
+    cv.addEventListener("pointermove", (e) => { if (down && state === "run") swipe(e); });
     cv.addEventListener("pointerup", (e) => {
       if (!down || state !== "run") return;
-      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (swipe(e)) return;
       down = null;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 24) {  // a swipe: one step that way
-        if (Math.abs(dx) > Math.abs(dy)) move(0, Math.sign(dx)); else move(Math.sign(dy), 0);
-        return;
-      }
       // A tap on a cell next to you (not diagonal) steps there.
       const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * (S / b.width), y = (e.clientY - b.top) * (S / b.height);
       const c = Math.floor((x - M) / CELL), r = Math.floor((y - M) / CELL);
       if (Math.abs(r - you.r) + Math.abs(c - you.c) === 1) move(r - you.r, c - you.c);
     });
+    showClock();
     draw();
     return () => { state = "stopped"; cancelAnimationFrame(raf); };
   }
