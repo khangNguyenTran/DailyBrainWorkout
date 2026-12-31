@@ -5,17 +5,27 @@
 (function (root) {
   "use strict";
 
-  const LIST = ["go", "jump"];
+  const LIST = ["go", "jump", "crossing", "dodge"];
   const INFO = {
     go: {
       name: "Go!", icon: "◉", skill: "Reaction time",
       how: "Wait for the panel to turn green, then tap it as fast as you can. Tapping before green (or so fast it must be a guess) is a false start. From level 4, other colours flash first: don't tap those. 10 tries; your score is your middle time.",
-      unit: "ms", lowBest: true,
+      unit: "ms", lowBest: true, scoreLabel: "Middle time",
     },
     jump: {
       name: "Jump", icon: "⇡", skill: "Split attention",
       how: "Two runners, one in each half of the screen. Tap the top half to make the top runner jump, the bottom half for the bottom one (two thumbs work). Jump over every block: one hit ends the round. It speeds up as you go; from level 5 some blocks are wide.",
-      unit: "",
+      unit: "", scoreLabel: "Blocks cleared",
+    },
+    crossing: {
+      name: "Crossing", icon: "✚", skill: "Timing under pressure",
+      how: "Cars drive through a crossroads on their own. Tap a car before the crossing to hold it at the stop line, and tap it again to let it go. A held car only waits so long (it flashes, then drives anyway). Two cars touching ends the round. From level 5 the roads are two-way.",
+      unit: "", scoreLabel: "Cars through",
+    },
+    dodge: {
+      name: "Dodge", icon: "✦", skill: "Quick decisions",
+      how: "You stand on a 3×3 board. An arrow at the edge warns that a bolt is about to sweep that row or column: step out of its way by swiping, or by tapping a cell next to you. One hit ends the round. From level 4 two bolts can come at once; from level 7 some arrows are fakes (dashed) that never fire.",
+      unit: "s", scoreLabel: "Time survived",
     },
   };
 
@@ -120,7 +130,7 @@
   function jumpParams(level) {
     const l = Math.max(1, Math.min(10, level)) - 1;
     return {
-      speed: 0.5 + 0.04 * l,              // lane widths per second at the start
+      speed: 0.6 + 0.04 * l,              // lane widths per second at the start
       speedUp: 0.012,                     // a little faster every second (1.2%)
       gapMin: 1.15 - 0.03 * l,            // s between blocks in one lane
       gapMax: 2.3 - 0.08 * l,
@@ -221,7 +231,309 @@
     return () => { state = "stopped"; cancelAnimationFrame(raf); };
   }
 
-  const api = { LIST, INFO, GO_TRIES, GO_TIMEOUT, GO_GUESS, goParams, goSummary, median, JUMP_TIME, jumpParams, jumpGap, jumpAccuracy, play: { go, jump } };
+  // --- Crossing ------------------------------------------------------------------------
+  // Two roads cross. Cars drive on their own; tap a car before the crossing to hold it at the
+  // stop line, tap again to let it go. A held car waits only so long, then drives anyway.
+  // Two cars touching in the crossing end the round. Score = cars through.
+  // Lanes: E (left to right) and S (top to bottom); from level 5 also W and N (two-way roads).
+  // Positions are 1-D along each lane: u = how far the car's front has come from the lane start.
+  function crossParams(level) {
+    const l = Math.max(1, Math.min(10, level)) - 1;
+    return {
+      speed: 0.3 + 0.03 * l,             // short-side lengths per second
+      gapMin: 1.7 - 0.07 * l,            // s between cars in one lane
+      gapMax: 3.4 - 0.16 * l,
+      twoWay: level >= 5,
+      patience: 4 - 0.15 * l,            // s a held car waits before going anyway
+      target: 15 + 3 * level,            // cars through for a level-up
+    };
+  }
+  const crossAccuracy = (through, level) => Math.min(1, through / crossParams(level).target);
+
+  function crossing(el, { level, rng, done }) {
+    const p = crossParams(level);
+    el.innerHTML = `
+      <div class="hud"><span class="h-left">Through: 0</span><span class="h-right">Level ${level}</span></div>
+      <canvas class="reflexcv"></canvas>
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Tap a car before the crossing to hold it; tap again to let it go.</p>`;
+    const cv = el.querySelector("canvas"), hud = el.querySelector(".h-left");
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    const css = getComputedStyle(document.documentElement);
+    const col = (v, d) => css.getPropertyValue(v).trim() || d;
+    const C = { ground: col("--bg", "#eef6fd"), road: "#6b7682", mark: "#e8edf2", text: col("--text", "#16212e") };
+    const CARS = ["#1a73d9", "#2e9d5b", "#8e5cc2", "#e07b00", "#0f8a8f", "#c2417a"];
+    const LANE = 30, L = 38, CW = 22, cx = W / 2, cy = H / 2, half = LANE;  // the crossing box is 2 lanes square
+    const speed = p.speed * Math.min(W, H);
+    // dir: [dx, dy]; at(u) = the car's front point; len = how far until it's fully off screen.
+    const lanes = [
+      { id: "E", dir: [1, 0], line: cy + LANE / 2, len: W + L, stop: cx - half - 6 },
+      { id: "S", dir: [0, 1], line: cx - LANE / 2, len: H + L, stop: cy - half - 6 },
+      ...(p.twoWay ? [
+        { id: "W", dir: [-1, 0], line: cy - LANE / 2, len: W + L, stop: W - (cx + half + 6) },
+        { id: "N", dir: [0, -1], line: cx + LANE / 2, len: H + L, stop: H - (cy + half + 6) },
+      ] : []),
+    ].map((ln, i) => ({ ...ln, cars: [], next: 0.6 + i * 0.9 + rng() * 1.2 }));
+    const front = (ln, u) => (ln.dir[0] ? [ln.dir[0] > 0 ? u : W - u, ln.line] : [ln.line, ln.dir[1] > 0 ? u : H - u]);
+    const rect = (ln, car) => {
+      const [fx, fy] = front(ln, car.u);
+      if (ln.dir[0]) return { x: ln.dir[0] > 0 ? fx - L : fx, y: fy - CW / 2, w: L, h: CW };
+      return { x: fx - CW / 2, y: ln.dir[1] > 0 ? fy - L : fy, w: CW, h: L };
+    };
+    const overlap = (a, b) => a.x + 2 < b.x + b.w && b.x + 2 < a.x + a.w && a.y + 2 < b.y + b.h && b.y + 2 < a.y + a.h;
+    let through = 0, t = 0, last = 0, state = "ready", raf = 0, crash = null, colour = 0;
+
+    const draw = () => {
+      g.fillStyle = C.ground; g.fillRect(0, 0, W, H);
+      g.fillStyle = C.road;
+      g.fillRect(0, cy - half, W, half * 2);
+      g.fillRect(cx - half, 0, half * 2, H);
+      g.strokeStyle = C.mark; g.lineWidth = 2; g.setLineDash([10, 10]);
+      g.beginPath();
+      if (p.twoWay) { g.moveTo(0, cy); g.lineTo(cx - half, cy); g.moveTo(cx + half, cy); g.lineTo(W, cy); g.moveTo(cx, 0); g.lineTo(cx, cy - half); g.moveTo(cx, cy + half); g.lineTo(cx, H); }
+      g.stroke(); g.setLineDash([]);
+      // Stop lines.
+      g.fillStyle = C.mark;
+      g.fillRect(cx - half - 5, cy, 3, half); g.fillRect(cx - half, cy - half - 5, half, 3);
+      if (p.twoWay) { g.fillRect(cx + half + 2, cy - half, 3, half); g.fillRect(cx, cy + half + 2, half, 3); }
+      for (const ln of lanes) for (const car of ln.cars) {
+        const r = rect(ln, car);
+        const warn = car.held && car.wait > p.patience - 1 && Math.floor(t * 6) % 2 === 0;
+        g.fillStyle = warn ? "#e0a100" : car.colour;
+        g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 6); g.fill();
+        if (car.held) {  // a red stop light on the car's front
+          const [fx, fy] = front(ln, car.u);
+          g.fillStyle = "#d64545"; g.beginPath(); g.arc(fx - ln.dir[0] * 7, fy - ln.dir[1] * 7, 5, 0, 7); g.fill();
+        }
+      }
+      if (crash) {
+        g.strokeStyle = "#d64545"; g.lineWidth = 4;
+        g.beginPath(); g.arc(crash[0], crash[1], 26, 0, 7); g.stroke();
+      }
+      if (state === "ready") {
+        g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText("Tap to start", W / 2, 34);
+      }
+    };
+    const frame = () => {
+      if (state !== "run") return;
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+      last = now; t += dt;
+      for (const ln of lanes) {
+        ln.next -= dt;
+        const back = ln.cars[ln.cars.length - 1];
+        if (ln.next <= 0 && (!back || back.u > L + 14)) {
+          ln.cars.push({ u: 0, held: false, wait: 0, colour: CARS[colour++ % CARS.length] });
+          ln.next = p.gapMin + rng() * (p.gapMax - p.gapMin);
+        }
+        ln.cars.forEach((car, k) => {
+          let to = car.u + speed * dt;
+          if (car.held && car.u <= ln.stop + 1) to = Math.min(to, ln.stop);
+          if (k > 0) to = Math.min(to, ln.cars[k - 1].u - L - 8);  // keep a gap to the car ahead
+          if (car.held && car.u >= ln.stop - 0.5) {
+            car.wait += dt;
+            if (car.wait >= p.patience) { car.held = false; car.wait = 0; }  // waited too long: goes anyway
+          }
+          car.u = Math.max(car.u, to);
+        });
+        const gone = ln.cars.filter((car) => car.u > ln.len);
+        if (gone.length) { through += gone.length; hud.textContent = `Through: ${through}`; ln.cars = ln.cars.filter((car) => !gone.includes(car)); }
+      }
+      // A crash: cars on crossing roads touching.
+      const across = lanes.filter((ln) => ln.dir[0]), down = lanes.filter((ln) => ln.dir[1]);
+      for (const a of across) for (const ca of a.cars) for (const b of down) for (const cb of b.cars) {
+        const ra = rect(a, ca), rb = rect(b, cb);
+        if (overlap(ra, rb)) { crash = [(ra.x + ra.w / 2 + rb.x + rb.w / 2) / 2, (ra.y + ra.h / 2 + rb.y + rb.h / 2) / 2]; return over(); }
+      }
+      if (window.__crossWatch) window.__crossWatch({ lanes: lanes.map((ln) => ({ id: ln.id, stop: ln.stop, cars: ln.cars.map((car) => ({ u: car.u, held: car.held, r: rect(ln, car) })) })), speed, box: { x: cx - half, y: cy - half, s: half * 2 }, L });
+      draw();
+      raf = requestAnimationFrame(frame);
+    };
+    const over = () => {
+      state = "over";
+      draw();
+      navigator.vibrate?.(120);
+      setTimeout(() => state === "over" && done({ score: through, accuracy: crossAccuracy(through, level),
+        line: `${Math.round(t)} s · ${through >= p.target ? "level-up target reached" : `level-up at ${p.target}`}`, unit: "" }), 900);
+    };
+    cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
+      if (state !== "run") return;
+      const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * (W / b.width), y = (e.clientY - b.top) * (H / b.height);
+      // The nearest car within a finger's reach (14 px around it) that hasn't reached the crossing.
+      let best = null, bestD = Infinity;
+      for (const ln of lanes) for (const car of ln.cars) {
+        if (car.u > ln.stop + 1) continue;
+        const r = rect(ln, car);
+        const dx = Math.max(r.x - x, 0, x - (r.x + r.w)), dy = Math.max(r.y - y, 0, y - (r.y + r.h));
+        const d = Math.hypot(dx, dy);
+        if (d <= 14 && d < bestD) { best = car; bestD = d; }
+      }
+      if (best) { best.held = !best.held; best.wait = 0; draw(); }
+    });
+    draw();
+    return () => { state = "stopped"; cancelAnimationFrame(raf); };
+  }
+
+  // --- Dodge ---------------------------------------------------------------------------
+  // You stand on a 3×3 board. An arrow at the edge warns of a bolt about to sweep that row or
+  // column; step out of its way by swiping (or tapping a cell next to you). One hit ends the
+  // round. Score = seconds survived. Never more than two lines at once, and never all three
+  // rows or all three columns, so there's always a safe cell.
+  function dodgeParams(level) {
+    const l = Math.max(1, Math.min(10, level)) - 1;
+    return {
+      warn: 1.0 - 0.05 * l,              // s of warning before a bolt fires
+      cross: 0.9 - 0.04 * l,             // s for a bolt to cross the board
+      every: 1.5 - 0.09 * l,             // s between new warnings
+      doubleChance: level < 4 ? 0 : 0.15 + 0.05 * (l - 3),  // two lines at once
+      fakeChance: level < 7 ? 0 : 0.2,   // a warning that never fires (dashed arrow)
+      target: 20 + 4 * level,            // seconds for a level-up
+    };
+  }
+  const dodgeAccuracy = (secs, level) => Math.min(1, secs / dodgeParams(level).target);
+  // Lines are {axis: "row" | "col", k: 0..2}. A new line may join `busy` only if it's not
+  // already busy, at most 2 are busy, and they don't cover all three of one kind.
+  function dodgeCanAdd(busy, line) {
+    if (busy.some((b) => b.axis === line.axis && b.k === line.k)) return false;
+    if (busy.length >= 2) return false;
+    return busy.filter((b) => b.axis === line.axis).length < 2;
+  }
+
+  function dodge(el, { level, rng, done }) {
+    const p = dodgeParams(level);
+    el.innerHTML = `
+      <div class="hud"><span class="h-left">0 s</span><span class="h-right">Level ${level}</span></div>
+      <canvas class="reflexcv square"></canvas>
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Swipe (or tap a cell next to you) to step out of a bolt's row or column.</p>`;
+    const cv = el.querySelector("canvas"), hud = el.querySelector(".h-left");
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const S = cv.clientWidth;
+    cv.width = cv.height = Math.round(S * dpr);
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    const css = getComputedStyle(document.documentElement);
+    const col = (v, d) => css.getPropertyValue(v).trim() || d;
+    const C = { cell: col("--card", "#fff"), line: col("--line", "#d8e6f3"), you: col("--accent", "#1a73d9"), text: col("--text", "#16212e"),
+      warn: "#e0a100", bolt: "#d64545" };
+    const M = 34, CELL = (S - 2 * M) / 3;  // a margin round the board for the warning arrows
+    const centre = (k) => M + CELL * (k + 0.5);
+    let you = { r: 1, c: 1 }, lines = [], t = 0, last = 0, next = 0.8, state = "ready", raf = 0, hitAt = null;
+    // A line: {axis, k, from: -1 | 1 (which side it comes from), warn (s left), pos (bolt's place
+    // along the line in cells, from -0.5 to 3.5) or null while warning, fake}.
+    const busy = () => lines.map((ln) => ({ axis: ln.axis, k: ln.k }));
+    const addLine = () => {
+      for (let tries = 0; tries < 20; tries++) {
+        const line = { axis: rng() < 0.5 ? "row" : "col", k: Math.floor(rng() * 3) };
+        if (!dodgeCanAdd(busy(), line)) continue;
+        lines.push({ ...line, from: rng() < 0.5 ? -1 : 1, warn: p.warn, pos: null, fake: rng() < p.fakeChance });
+        return true;
+      }
+      return false;
+    };
+    const draw = () => {
+      g.clearRect(0, 0, S, S);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        g.fillStyle = C.cell; g.strokeStyle = C.line; g.lineWidth = 2;
+        g.beginPath(); g.roundRect(M + c * CELL + 3, M + r * CELL + 3, CELL - 6, CELL - 6, 12); g.fill(); g.stroke();
+      }
+      for (const ln of lines) {
+        // The warning arrow, outside the board on the side the bolt comes from.
+        const along = ln.from < 0 ? M / 2 : S - M / 2, across = centre(ln.k);
+        const [ax, ay] = ln.axis === "row" ? [along, across] : [across, along];
+        const ang = ln.axis === "row" ? (ln.from < 0 ? 0 : Math.PI) : (ln.from < 0 ? Math.PI / 2 : -Math.PI / 2);
+        g.save(); g.translate(ax, ay); g.rotate(ang);
+        g.fillStyle = C.warn; g.strokeStyle = C.warn; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(10, 0); g.lineTo(-8, -10); g.lineTo(-8, 10); g.closePath();
+        if (ln.fake) { g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); } else g.fill();
+        g.restore();
+        if (ln.pos != null) {  // the bolt: a bar across the line, sweeping along it
+          const at = ln.from < 0 ? M + CELL * ln.pos : S - M - CELL * ln.pos;
+          g.fillStyle = C.bolt;
+          if (ln.axis === "row") { g.beginPath(); g.roundRect(at - 9, M + ln.k * CELL + 8, 18, CELL - 16, 9); g.fill(); }
+          else { g.beginPath(); g.roundRect(M + ln.k * CELL + 8, at - 9, CELL - 16, 18, 9); g.fill(); }
+        }
+      }
+      g.fillStyle = hitAt ? C.bolt : C.you;
+      g.beginPath(); g.arc(centre(you.c), centre(you.r), CELL * 0.26, 0, 7); g.fill();
+      if (state === "ready") {
+        g.fillStyle = C.text; g.font = "600 22px Figtree, system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText("Tap to start", S / 2, M - 8);
+      }
+    };
+    const frame = () => {
+      if (state !== "run") return;
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+      last = now; t += dt;
+      hud.textContent = `${Math.floor(t)} s`;
+      next -= dt;
+      if (next <= 0) {
+        addLine();
+        if (rng() < p.doubleChance) addLine();
+        next = p.every;
+      }
+      for (const ln of lines) {
+        if (ln.pos == null) {
+          ln.warn -= dt;
+          if (ln.warn <= 0) { if (ln.fake) ln.done = true; else ln.pos = -0.5; }
+          continue;
+        }
+        ln.pos += (4 / p.cross) * dt;  // -0.5 to 3.5 cells in `cross` seconds
+        if (ln.pos > 3.5) { ln.done = true; continue; }
+        // Hit: the bolt is over your cell, in your row or column.
+        const mine = ln.axis === "row" ? you.r === ln.k : you.c === ln.k;
+        const cellAt = ln.from < 0 ? ln.pos : 3 - ln.pos;
+        const yourK = ln.axis === "row" ? you.c : you.r;
+        if (mine && cellAt > yourK + 0.15 && cellAt < yourK + 0.85) { hitAt = true; return over(); }
+      }
+      lines = lines.filter((ln) => !ln.done);
+      if (window.__dodgeWatch) window.__dodgeWatch({ you: { ...you }, lines: lines.map((ln) => ({ axis: ln.axis, k: ln.k, firing: ln.pos != null, fake: ln.fake })) });
+      draw();
+      raf = requestAnimationFrame(frame);
+    };
+    const over = () => {
+      state = "over";
+      draw();
+      navigator.vibrate?.(120);
+      const secs = Math.floor(t);
+      setTimeout(() => state === "over" && done({ score: secs, accuracy: dodgeAccuracy(secs, level),
+        line: `${lines.length ? "hit by a bolt" : "hit"} · ${secs >= p.target ? "level-up target reached" : `level-up at ${p.target} s`}`, unit: "s" }), 900);
+    };
+    const move = (dr, dc) => {
+      const r = you.r + dr, c = you.c + dc;
+      if (r < 0 || r > 2 || c < 0 || c > 2) return;
+      you = { r, c };
+      draw();
+    };
+    let down = null;
+    cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (state === "ready") { state = "run"; last = performance.now(); raf = requestAnimationFrame(frame); return; }
+      down = { x: e.clientX, y: e.clientY };
+    });
+    cv.addEventListener("pointerup", (e) => {
+      if (!down || state !== "run") return;
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      down = null;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 24) {  // a swipe: one step that way
+        if (Math.abs(dx) > Math.abs(dy)) move(0, Math.sign(dx)); else move(Math.sign(dy), 0);
+        return;
+      }
+      // A tap on a cell next to you (not diagonal) steps there.
+      const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * (S / b.width), y = (e.clientY - b.top) * (S / b.height);
+      const c = Math.floor((x - M) / CELL), r = Math.floor((y - M) / CELL);
+      if (Math.abs(r - you.r) + Math.abs(c - you.c) === 1) move(r - you.r, c - you.c);
+    });
+    draw();
+    return () => { state = "stopped"; cancelAnimationFrame(raf); };
+  }
+
+  const api = { LIST, INFO, GO_TRIES, GO_TIMEOUT, GO_GUESS, goParams, goSummary, median, JUMP_TIME, jumpParams, jumpGap, jumpAccuracy,
+    crossParams, crossAccuracy, dodgeParams, dodgeAccuracy, dodgeCanAdd, play: { go, jump, crossing, dodge } };
   if (typeof module !== "undefined") module.exports = api;
   else root.Reflex = api;
 })(this);

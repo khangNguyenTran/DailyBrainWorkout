@@ -55,3 +55,29 @@ test("Jump: faster and tighter at higher levels, every lane gap passable, accura
   assert.strictEqual(X.jumpAccuracy(9, 1), 0.5);
   assert.strictEqual(X.jumpAccuracy(100, 1), 1);
 });
+
+test("Crossing: busier and less patient at higher levels, two-way from level 5", () => {
+  const a = X.crossParams(1), b = X.crossParams(10);
+  assert.ok(b.speed > a.speed && b.gapMax < a.gapMax && b.patience < a.patience && b.target > a.target);
+  assert.ok(!X.crossParams(4).twoWay && X.crossParams(5).twoWay);
+  for (let l = 1; l <= 10; l++) assert.ok(X.crossParams(l).gapMin >= 1 && X.crossParams(l).patience >= 2.5);
+  assert.strictEqual(X.crossAccuracy(9, 1), 0.5);
+});
+
+test("Dodge: shorter warnings and faster bolts at higher levels; there's always a safe cell", () => {
+  const a = X.dodgeParams(1), b = X.dodgeParams(10);
+  assert.ok(b.warn < a.warn && b.cross < a.cross && b.every < a.every && b.target > a.target);
+  assert.strictEqual(X.dodgeParams(3).doubleChance, 0);
+  assert.strictEqual(X.dodgeParams(6).fakeChance, 0);
+  // Every set of lines dodgeCanAdd allows leaves at least one cell outside all of them.
+  const all = [];
+  for (const axis of ["row", "col"]) for (let k = 0; k < 3; k++) all.push({ axis, k });
+  const safe = (busy) => [0, 1, 2].some((r) => [0, 1, 2].some((c) => !busy.some((b) => (b.axis === "row" ? b.k === r : b.k === c))));
+  const grow = (busy) => {
+    assert.ok(safe(busy), JSON.stringify(busy));
+    for (const ln of all) if (X.dodgeCanAdd(busy, ln)) grow(busy.concat([ln]));
+  };
+  grow([]);
+  assert.ok(!X.dodgeCanAdd([{ axis: "row", k: 0 }], { axis: "row", k: 0 }), "no line twice");
+  assert.ok(!X.dodgeCanAdd([{ axis: "row", k: 0 }, { axis: "col", k: 1 }], { axis: "row", k: 2 }), "at most two");
+});

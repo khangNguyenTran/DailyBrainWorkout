@@ -418,6 +418,69 @@ try {
   await shot("reflex-jump-result");
   await click("[data-close]");
 
+  // Crossing: a robot holds each car coming down while a car going across is near the crossing,
+  // and lets it go once it's clear (real taps on the cars). Then it stops, and a crash ends it.
+  await click('[data-tab="play"]');
+  await click('[data-reflex="crossing"]');
+  await click("[data-go]");
+  await waitFor("!!document.querySelector('.reflexcv')");
+  await ev(`(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
+    const tapAt = (x, y) => { const b = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b.left + x, clientY: b.top + y })); };
+    tapAt(10, 10);  // start
+    window.__crossWatch = (st) => { if (!window.__bot) return;
+      const D = st.speed * 1.6, box = st.box;
+      const busy = st.lanes.filter((ln) => ln.id === 'E' || ln.id === 'W').some((ln) => ln.cars.some((c) => {
+        const r = c.r; if (ln.id === 'E') return r.x <= box.x + box.s && box.x - (r.x + r.w) < D;
+        return r.x + r.w >= box.x && r.x - (box.x + box.s) < D; }));
+      for (const ln of st.lanes.filter((ln) => ln.id === 'S' || ln.id === 'N')) for (const c of ln.cars) {
+        if (c.u > ln.stop - 1 && !c.held) continue;
+        if (!c.held && busy && c.u > ln.stop - 140) tapAt(c.r.x + c.r.w / 2, c.r.y + c.r.h / 2);
+        else if (c.held && !busy) tapAt(c.r.x + c.r.w / 2, c.r.y + c.r.h / 2);
+      } }; })()`);
+  await ev("window.__speed = 2");
+  const crossOk = await waitFor("Number(document.querySelector('.hud .h-left')?.textContent.split(': ')[1]) >= 8", 90000);
+  await shot("reflex-crossing-run");
+  check(crossOk, "Crossing: cars get through, held at the stop line while the crossing is busy");
+  await ev("window.__bot = false");
+  check(await waitFor("!!document.querySelector('.result')", 90000), "Crossing: a crash ends the round");
+  await ev("window.__speed = 1; window.__crossWatch = null");
+  const cr = await ev("S.results.at(-1)");
+  check(cr.game === "crossing" && cr.score >= 8 && await ev("document.querySelector('.result .score').textContent") === String(cr.score)
+    && await ev("document.querySelector('.result p.muted').textContent") === "Cars through", `Crossing: score is cars through (${cr.score})`);
+  await shot("reflex-crossing-result");
+  await click("[data-close]");
+
+  // Dodge: a robot steps to the nearest cell outside every warned line (real swipes), then
+  // stands still until a bolt hits.
+  await click('[data-tab="play"]');
+  await click('[data-reflex="dodge"]');
+  await click("[data-go]");
+  await waitFor("!!document.querySelector('.reflexcv.square')");
+  await ev(`(() => { const cv = document.querySelector('.reflexcv'); window.__bot = true;
+    const swipe = (dx, dy) => { const b = cv.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x + dx * 40, clientY: y + dy * 40 })); };
+    const b0 = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: b0.left + 5, clientY: b0.top + 5 }));
+    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: b0.left + 5, clientY: b0.top + 5 }));
+    window.__dodgeWatch = (st) => { if (!window.__bot) return;
+      const bad = (r, c) => st.lines.some((l) => (l.axis === 'row' ? l.k === r : l.k === c));
+      if (!bad(st.you.r, st.you.c)) return;
+      let best = null;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) if (!bad(r, c)) { const d = Math.abs(r - st.you.r) + Math.abs(c - st.you.c); if (!best || d < best.d) best = { r, c, d }; }
+      if (!best) return;
+      if (best.r !== st.you.r) swipe(0, Math.sign(best.r - st.you.r)); else swipe(Math.sign(best.c - st.you.c), 0); }; })()`);
+  await ev("window.__speed = 2");
+  const dodgeOk = await waitFor("parseInt(document.querySelector('.hud .h-left')?.textContent) >= 12", 60000);
+  await shot("reflex-dodge-run");
+  check(dodgeOk, "Dodge: stepping out of warned lines survives the bolts");
+  await ev("window.__bot = false");
+  check(await waitFor("!!document.querySelector('.result')", 90000), "Dodge: a bolt hit ends the round");
+  await ev("window.__speed = 1; window.__dodgeWatch = null");
+  const dr = await ev("S.results.at(-1)");
+  check(dr.game === "dodge" && dr.score >= 12 && await ev("document.querySelector('.result .score').textContent") === dr.score + " s", `Dodge: score is seconds survived (${dr.score} s)`);
+  await shot("reflex-dodge-result");
+  await click("[data-close]");
+
   // The daily reflex card on Today: played from there, it's ticked for today.
   await click('[data-tab="today"]');
   check(!(await ev("!!document.querySelector('[data-dreflex=\"go\"] .check')")), "Today: Daily reflex card, Go! not ticked yet (Play doesn't count)");

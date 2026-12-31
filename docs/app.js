@@ -1,5 +1,5 @@
 // Screens: Today, Play, Progress, Settings, plus the full-screen stage where games run.
-const VERSION = "0.9.3";
+const VERSION = "0.9.4";
 const KEY = "dbw-state";
 const { esc } = Play;
 
@@ -55,7 +55,7 @@ const CARLIMIT_NOTE = "Each board must be solved within a set number of moves: t
 const today = () => Core.dateKey();
 // Workout games and reflex games share levels, results and best scores.
 const gameInfo = (g) => Games.INFO[g] || Reflex.INFO[g];
-const scoreText = (g, score) => (Reflex.INFO[g]?.unit === "ms" ? `${score} ms` : String(score));
+const scoreText = (g, score) => (Reflex.INFO[g]?.unit ? `${score} ${Reflex.INFO[g].unit}` : String(score));
 const reflexDoneToday = (g) => S.results.some((r) => r.date === today() && r.game === g && r.mode === "reflex");
 const workoutDays = () => Object.keys(S.workouts).filter((d) => S.workouts[d]);
 const doneToday = (game) => S.results.some((r) => r.date === today() && r.game === game && r.mode === "daily");
@@ -455,7 +455,7 @@ function reflexResult(body, game, res, { before, after: lvl }, mode, intro) {
   const nextGame = mode === "reflex" ? Reflex.LIST.find((g) => g !== game && !reflexDoneToday(g)) : null;
   body.innerHTML = `
     <div class="result">
-      <p class="muted">${info.unit === "ms" ? "Middle time" : "Score"}</p>
+      <p class="muted">${info.scoreLabel || "Score"}</p>
       <div class="score">${scoreText(game, res.score)}</div>
       ${best ? "<p><b>New best!</b></p>" : ""}
       <p>${esc(res.line)}</p>
